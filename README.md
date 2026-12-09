@@ -38,17 +38,17 @@ Laissé à `workspaces`, le mod lit le dossier `workspaces` du projet ouvert.
 
 ## Dossiers partagés
 
-Le bandeau « Dossiers partagés » liste, à côté de la conversation, les dossiers OneDrive et SharePoint synchronisés sur le poste, avec leurs fichiers. Il s'ouvre au démarrage de la session et se relit toutes les 5 s quand il est affiché ; fermé à la main, il attend `/nexus-dossiers` pour revenir.
+Le bandeau « Dossiers partagés » est la colonne de droite du panneau « Ton espace » : il liste les dossiers OneDrive et SharePoint synchronisés sur le poste, avec leurs fichiers. Quand le panneau est trop étroit, il passe sous l'espace. Il se relit toutes les 5 s quand il est affiché. « Masquer » le replie, y compris pour les sessions suivantes ; « Dossiers partagés », en haut du panneau, ou `/nexus-dossiers` le déplie.
 
 - Sur macOS, il trouve les raccourcis vers les dossiers partagés (« Fichiers de <propriétaire> - <dossier> », ouverts d'office) et les bibliothèques SharePoint, dans `~/Library/CloudStorage`. Sous Windows, il montre le dossier OneDrive professionnel (`%OneDriveCommercial%`).
-- Presser un dossier l'ouvre ou le ferme et le sélectionne ; « + Sous-dossier » y crée un dossier (les caractères que SharePoint refuse sont refusés), « Finder » l'ouvre.
+- Presser un dossier l'ouvre ou le ferme et le sélectionne ; « + Dossier » y crée un dossier (les caractères que SharePoint refuse sont refusés), « Finder » l'ouvre.
 - Presser un fichier le cite dans la question (`@"chemin"`).
-- « + Dossier partagé » explique comment ajouter un dossier partagé (un raccourci depuis OneDrive sur le Web : le mod ne peut pas partager lui-même) et permet d'épingler n'importe quel dossier du poste.
+- « + Partagé » explique comment ajouter un dossier partagé (un raccourci depuis OneDrive sur le Web : le mod ne peut pas partager lui-même) et permet d'épingler n'importe quel dossier du poste.
 
 Les mêmes actions en commande :
 
 ```
-/nexus-dossiers                    ouvre le bandeau
+/nexus-dossiers                    déplie le bandeau
 /nexus-dossiers ajouter <chemin>   épingle un dossier
 /nexus-dossiers retirer <chemin>   le retire du bandeau
 /nexus-dossiers nouveau <nom>      crée un sous-dossier dans le dossier sélectionné

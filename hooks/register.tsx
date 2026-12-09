@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
 import type { Catalog, Doc, Entry, Item, SharedFile, Source, View, Workspace } from '../types'
-import { folderClosed, registerFolders, startFolders } from './folders'
+import { bandIsShown, configureFolders, drawFolders, FOLDERS, folderCommand, setBand, startFolders } from './folders'
 
 // Read-only view of the Nexus workspace. nexus/store.py stays the only writer.
 type Api = Parameters<Hook<'session.start'>>[0]
@@ -134,9 +134,12 @@ async function setView($: Api, next: View) {
   await update($, view, () => next)
 }
 
+// With the band at its right, the dock is asked for room for both (it stops at 45% of the terminal).
+const WITH_BAND = 124
+
 async function openPane($: Api) {
   await update($, isClosed, () => false)
-  return $.ui.open({ id: PANE, title: TITLE })
+  return $.ui.open({ id: PANE, title: TITLE, ...((await bandIsShown($)) ? { columns: WITH_BAND } : {}) })
 }
 
 // A close the mod makes itself skips its own ui.close hook: mark it here.
@@ -184,13 +187,14 @@ export async function refresh($: Api) {
 export const register: Register = (on, options) => {
   const configured = String(options.workspacesDir ?? '').trim()
   dir = (configured || 'workspaces').replace(/\\/g, '/').replace(/\/+$/, '')
+  configureFolders(options)
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'nexus-live', description: 'Rouvrir le panneau « Ton espace, en direct »' })
+    await startFolders($)
     void openPane($)
     await refresh($)
     $.clock.every(POLL_MS, () => refresh($))
-    await startFolders($)
     return next(e)
   })
 
@@ -200,11 +204,19 @@ export const register: Register = (on, options) => {
     return { text: opened.isPlaced ? `Panneau « ${TITLE} » ouvert.` : `Panneau « ${TITLE} » demandé.` }
   })
 
+  on('command.run', { command: FOLDERS }, async ($, e) => {
+    const answer = await folderCommand($, e.args ?? '')
+    if (answer !== null) return { text: answer }
+    await setBand($, true)
+    await refresh($)
+    const opened = await openPane($)
+    return { text: opened.isPlaced ? 'Dossiers partagés dépliés à droite de « Ton espace ».' : `Panneau « ${TITLE} » demandé.` }
+  })
+
   // The person's close (the pane's own mark) comes through here.
   on('ui.close', async ($, e, next) => {
     const closed = await next(e)
     if (e.id === PANE && e.origin.kind !== 'unload') await update($, isClosed, () => true)
-    await folderClosed($, e)
     return closed
   })
 
@@ -241,7 +253,10 @@ export const register: Register = (on, options) => {
     const Svg = 'Svg' in el ? el.Svg : null // the terminal draws no Svg
     const { ws, catalog, flash: flashed, files = [] } = await read($, view)
     const open = await read($, quote)
-    const cols = e.props.bodyColumns ?? 80
+    const bodyCols = e.props.bodyColumns ?? 80
+    // The « Dossiers partagés » band: at the right when the body has room, else under the space.
+    const band = await drawFolders($, e, bodyCols)
+    const cols = band?.side ? bodyCols - band.width - 1 : bodyCols
     // The terminal paints a fill's alpha as an opaque color (grey under grey text, orange under orange text).
     // There: no tinted fills, theme colors on text and borders, and solid theme fills for the badges.
     const tty = e.surface === 'terminal'
@@ -254,10 +269,33 @@ export const register: Register = (on, options) => {
     const isWide = cols >= (tty ? labelCells + 32 : 50)
 
     const hide = (
-      <Button key="nexus-live-hide" dimColor onPress={() => hidePane($)}>
-        Masquer
-      </Button>
+      <Box flexDirection="row" columnGap="sm">
+        {band ? null : (
+          <Button key="nexus-dossiers-show" dimColor onPress={async () => (await setBand($, true), openPane($))}>
+            Dossiers partagés
+          </Button>
+        )}
+        <Button key="nexus-live-hide" dimColor onPress={() => hidePane($)}>
+          Masquer
+        </Button>
+      </Box>
     )
+    const frame = (space: JSX.Element) =>
+      !band ? (
+        space
+      ) : band.side ? (
+        <Box flexDirection="row" columnGap={1}>
+          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+            {space}
+          </Box>
+          {band.element}
+        </Box>
+      ) : (
+        <Box flexDirection="column">
+          {space}
+          {band.element}
+        </Box>
+      )
     const chip = (text: string, tone: Tone) =>
       !tty ? (
         <Box backgroundColor={TONES[tone].tint} paddingX="xs">
@@ -273,7 +311,7 @@ export const register: Register = (on, options) => {
       )
 
     if (!ws || !catalog) {
-      return (
+      return frame(
         <Box flexDirection="column" padding="md" gap="md">
           <Box flexDirection="row" justifyContent="space-between" alignItems="center">
             <Text dimColor size="caption" weight="semibold">PLM NEXUS · TON ESPACE, EN DIRECT</Text>
@@ -515,7 +553,7 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    return (
+    return frame(
       <Box flexDirection="column" gap="md" padding="sm">
         {hero}
         {checklist}
@@ -544,5 +582,4 @@ export const register: Register = (on, options) => {
     )
   })
 
-  registerFolders(on, options)
 }

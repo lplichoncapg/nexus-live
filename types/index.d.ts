@@ -86,6 +86,8 @@ declare module 'claude-code' {
       creating: string | null
       /** The « Ajouter un dossier partagé » help is shown. */
       adding: boolean
+      /** The band is unfolded at the right of « Ton espace ». */
+      bandShown: boolean
     }
   }
 }

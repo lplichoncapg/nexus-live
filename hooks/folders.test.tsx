@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 import { cleanPath, tag } from './folders'
 
@@ -31,14 +32,20 @@ const disk = (): Record<string, Node[]> => ({
   [PINNED]: [['notes.md', 'file', 300]],
 })
 
+// The band is drawn in « Ton espace »: under it at 60 cells, at its right from 80 on the terminal.
 const BAND = {
   plugin: 'nexus-live',
   component: 'Pane',
-  requestId: 'nexus-dossiers',
-  props: { title: 'Dossiers partagés', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  requestId: 'nexus-live',
+  props: { title: 'Ton espace, en direct', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
 } as const
+const wide = (cols: number) => ({ ...BAND, props: { ...BAND.props, bodyColumns: cols } })
 
-type On = Parameters<Parameters<typeof test>[1]>[1]
+type Engine = Parameters<TestBody>[0]
+type On = Parameters<TestBody>[1]
+
+const run = ($: Engine, args: string) =>
+  $.command.run({ command: 'nexus-dossiers', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 200 } })
 
 /** Stubs the disk, the store and the side effects; returns what the mod did. */
 function machine(on: On, seed: Record<string, unknown> = {}, env: Record<string, string> = { HOME }) {
@@ -101,13 +108,14 @@ function machine(on: On, seed: Record<string, unknown> = {}, env: Record<string,
   return { tree, store, did }
 }
 
-const start = ($: Parameters<Parameters<typeof test>[1]>[0]) =>
+const start = ($: Engine) =>
   $.session.start({ cwd: '/Users/test/projet', surface: 'terminal', isInteractive: true })
 
 test('le bandeau liste les dossiers partagés OneDrive, dossiers d’abord, sans fichiers cachés', async ($, on) => {
   const { did } = machine(on)
   await start($)
-  expect(did.opened).toContain('nexus-dossiers')
+  // No pane of its own: « Ton espace » carries it.
+  expect(did.opened).toEqual(['nexus-live'])
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
@@ -178,22 +186,22 @@ test('/nexus-dossiers ajouter, retirer et nouveau', async ($, on) => {
   const { store, did } = machine(on)
   await start($)
 
-  const added = await $.command.run({ command: 'nexus-dossiers', args: 'ajouter "~/Bureau/Essais/"' })
+  const added = await run($, 'ajouter "~/Bureau/Essais/"')
   expect(added.text).toBe(`Dossier épinglé : ${PINNED}`)
   expect(store['pinned-folders']).toEqual([PINNED])
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: '▸ Essais' })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: 'épinglé' })).toBeTruthy()
 
-  expect((await $.command.run({ command: 'nexus-dossiers', args: 'ajouter /nulle/part' })).text).toBe('Aucun dossier à « /nulle/part ».')
-  expect((await $.command.run({ command: 'nexus-dossiers', args: 'nouveau Revue' })).text).toMatch(/Choisis d’abord un dossier/)
+  expect((await run($, 'ajouter /nulle/part')).text).toBe('Aucun dossier à « /nulle/part ».')
+  expect((await run($, 'nouveau Revue')).text).toMatch(/Choisis d’abord un dossier/)
 
   // A folder pressed in the band is where « nouveau » creates.
   await ui.press({ key: `d:${tag(PINNED)}` })
-  expect((await $.command.run({ command: 'nexus-dossiers', args: 'nouveau Revue' })).text).toBe(`Dossier créé : ${PINNED}/Revue`)
+  expect((await run($, 'nouveau Revue')).text).toBe(`Dossier créé : ${PINNED}/Revue`)
   expect(did.runs).toEqual([['mkdir', `${PINNED}/Revue`]])
 
-  expect((await $.command.run({ command: 'nexus-dossiers', args: 'retirer ~/Bureau/Essais' })).text).toBe(
+  expect((await run($, 'retirer ~/Bureau/Essais')).text).toBe(
     `Dossier retiré du bandeau : ${PINNED}`,
   )
   expect(store['pinned-folders']).toEqual([])
@@ -201,14 +209,42 @@ test('/nexus-dossiers ajouter, retirer et nouveau', async ($, on) => {
   await ui.unmount()
 })
 
-test('fermé à la main, le bandeau attend /nexus-dossiers pour revenir', async ($, on) => {
-  const { did, store } = machine(on, { 'folders-hidden': true })
+test('à droite de « Ton espace » quand il y a la place, dessous sinon', async ($, on) => {
+  machine(on)
   await start($)
-  expect(did.opened).not.toContain('nexus-dossiers')
-  const ran = await $.command.run({ command: 'nexus-dossiers', args: '' })
-  expect(ran.text).toBe('Bandeau « Dossiers partagés » ouvert.')
-  expect(did.opened).toContain('nexus-dossiers')
+  for (const [cols, width] of [[120, 32], [79, 79]] as const) {
+    const ui = await $.ui.mount({ ...wide(cols), surface: 'terminal' })
+    const band = await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })
+    expect(band?.props.width, `${cols} colonnes`).toBe(width)
+    // The space is still drawn beside or above it.
+    expect(await ui.find({ type: 'Text', text: /^En attente de la création de l'espace…$/ })).toBeTruthy()
+    await ui.unmount()
+  }
+})
+
+test('« Masquer » replie le bandeau pour les sessions suivantes ; /nexus-dossiers le déplie', async ($, on) => {
+  const { store } = machine(on)
+  await start($)
+  const ui = await $.ui.mount({ ...wide(120), surface: 'terminal' })
+  await ui.press({ key: 'nexus-dossiers-hide' })
+  expect(store['folders-hidden']).toBe(true)
+  expect(await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeFalsy()
+  expect(await ui.find({ type: 'Button', key: 'nexus-dossiers-show' })).toBeTruthy()
+
+  expect((await run($, '')).text).toBe('Dossiers partagés dépliés à droite de « Ton espace ».')
   expect(store['folders-hidden']).toBe(false)
+  expect(await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('replié dans une session précédente, il le reste', async ($, on) => {
+  machine(on, { 'folders-hidden': true })
+  await start($)
+  const ui = await $.ui.mount({ ...wide(120), surface: 'desktop' })
+  expect(await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeFalsy()
+  await ui.press({ key: 'nexus-dossiers-show' })
+  expect(await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeTruthy()
+  await ui.unmount()
 })
 
 test('Windows : le dossier OneDrive de %OneDriveCommercial%, fermé tant qu’on ne l’ouvre pas', async ($, on) => {
