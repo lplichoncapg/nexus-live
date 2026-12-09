@@ -162,16 +162,15 @@ export async function createFolder($: Api, parent: string, raw: string): Promise
   if (problem) throw new Error(problem)
   const path = join(parent, raw.trim())
   if (await $.fs.exists(path).catch(() => false)) throw new Error(`« ${raw.trim()} » existe déjà ici.`)
-  let made = false
-  try {
-    made = (await $.process.run(['mkdir', path])).exitCode === 0
-  } catch {
-    // No processes on this surface: $.fs.write makes the missing folders.
-  }
+  const ran = async (argv: string[]) => ((await $.process.run(argv).catch(() => null))?.exitCode ?? 1) === 0
+  // mkdir is a program on macOS and Linux; on Windows a command of cmd, which wants backslashes.
+  const made =
+    (await ran(['mkdir', path])) ||
+    (/^[a-z]:\//i.test(path) && (await ran(['cmd', '/c', 'mkdir', path.replace(/\//g, '\\')])))
   if (!made) {
-    const marker = `${path}/.nexus-dossier`
-    await $.fs.write(marker, '')
-    await $.fs.remove(marker)
+    // No processes here: $.fs.write makes the missing folders. $.fs has no delete, so the hidden marker
+    // stays (the band hides dot files). ponytail: drop it once $.fs can remove a file.
+    await $.fs.write(`${path}/.nexus-dossier`, '')
   }
   return path
 }

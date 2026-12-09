@@ -53,11 +53,17 @@ function machine(on: On, seed: Record<string, unknown> = {}, env: Record<string,
   const store: Record<string, unknown> = { ...seed }
   const did = { runs: [] as string[][], toasts: [] as string[], fills: [] as string[], opened: [] as string[] }
   const entry = ([name, kind, size = 0]: Node) => ({ name, kind, size, mtimeMs: 0, isLink: false })
-  // These tests run on macOS or Linux, where the engine reads C:/… as relative to the session's folder.
-  const at = (path: string) => (path.includes('C:/') ? path.slice(path.indexOf('C:/')) : path)
+  // The engine hands fs.* an absolute path: on macOS or Linux it reads C:/… as relative to the session's
+  // folder; on Windows it gives /Users/… the session's drive and backslashes. Back to the tree's own keys.
   const find = (path: string) => {
     const cut = path.lastIndexOf('/')
     return tree[path.slice(0, cut)]?.find(n => n[0] === path.slice(cut + 1))
+  }
+  const at = (raw: string) => {
+    const path = raw.replace(/\\/g, '/')
+    if (path.includes('C:/') && !path.startsWith('C:/')) return path.slice(path.indexOf('C:/'))
+    const posix = path.replace(/^[A-Za-z]:(?=\/)/, '')
+    return path in tree || find(path) ? path : posix in tree || find(posix) ? posix : path
   }
   // Nothing sits beneath the plugin: each hook here stands for the engine.
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -72,9 +78,10 @@ function machine(on: On, seed: Record<string, unknown> = {}, env: Record<string,
     if (!list) throw new Error('ENOENT')
     return { value: list.map(entry) }
   })
-  on('fs.exists', (_, e) => ({ value: e.path in tree || !!find(e.path) }))
+  on('fs.exists', (_, e) => ({ value: at(e.path) in tree || !!find(at(e.path)) }))
   on('fs.stat', (_, e) => {
-    const node = e.path in tree ? ([e.path, 'dir'] as Node) : find(e.path)
+    const path = at(e.path)
+    const node = path in tree ? ([path, 'dir'] as Node) : find(path)
     if (!node) throw new Error('ENOENT')
     return { value: { kind: node[1], size: 0, mtimeMs: 0, isLink: false } }
   })
@@ -83,10 +90,13 @@ function machine(on: On, seed: Record<string, unknown> = {}, env: Record<string,
     store[e.key] = e.value
     return { value: undefined }
   })
+  // Windows (no HOME): mkdir is no program there, only a command of cmd.
+  const isWindows = !env.HOME
   on('process.run', (_, e) => {
     did.runs.push([...e.argv])
-    if (e.argv[0] === 'mkdir') {
-      const path = e.argv[1]!
+    if (isWindows && e.argv[0] === 'mkdir') throw new Error('ENOENT')
+    if (e.argv[0] === 'mkdir' || (e.argv[0] === 'cmd' && e.argv[2] === 'mkdir')) {
+      const path = at(e.argv[e.argv.length - 1]!)
       const cut = path.lastIndexOf('/')
       tree[path.slice(0, cut)]!.push([path.slice(cut + 1), 'dir'])
       tree[path] = []
@@ -249,7 +259,7 @@ test('replié dans une session précédente, il le reste', async ($, on) => {
 
 test('Windows : le dossier OneDrive de %OneDriveCommercial%, fermé tant qu’on ne l’ouvre pas', async ($, on) => {
   // No HOME there, no ~/Library/CloudStorage either.
-  const { tree } = machine(on, {}, { USERPROFILE: 'C:\\Users\\test', OneDriveCommercial: 'C:\\Users\\test\\OneDrive - Exemple' })
+  const { tree, did } = machine(on, {}, { USERPROFILE: 'C:\\Users\\test', OneDriveCommercial: 'C:\\Users\\test\\OneDrive - Exemple' })
   delete tree[CLOUD]
   tree['C:/Users/test/OneDrive - Exemple'] = [['Nexus-partage', 'dir']]
   await start($)
@@ -258,6 +268,13 @@ test('Windows : le dossier OneDrive de %OneDriveCommercial%, fermé tant qu’on
   expect(await ui.find({ type: 'Text', text: 'Exemple' })).toBeTruthy()
   await ui.press({ key: `d:${tag('C:/Users/test/OneDrive - Exemple')}` })
   expect(await ui.find({ type: 'Text', text: '▸ Nexus-partage' })).toBeTruthy()
+
+  // « + Dossier » : mkdir is missing, cmd makes it, with backslashes.
+  await ui.press({ key: 'nexus-dossiers-new' })
+  await ui.input({ key: 'nexus-dossiers-name', text: 'Revue', kind: 'submit' })
+  expect(did.runs.at(-1)).toEqual(['cmd', '/c', 'mkdir', 'C:\\Users\\test\\OneDrive - Exemple\\Revue'])
+  expect(did.toasts.at(-1)).toBe('Dossier « Revue » créé.')
+  expect(await ui.find({ type: 'Text', text: '▸ Revue' })).toBeTruthy()
   await ui.unmount()
 })
 
