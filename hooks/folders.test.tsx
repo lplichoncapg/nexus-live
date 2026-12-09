@@ -1,0 +1,234 @@
+import { expect, test } from 'claude-code/testing'
+
+import { cleanPath, tag } from './folders'
+
+// A fictitious Mac: one OneDrive account holding a shortcut to Julie Martin's « Projet-X », plus the SharePoint libraries.
+const HOME = '/Users/test'
+const CLOUD = `${HOME}/Library/CloudStorage`
+const ACCOUNT = `${CLOUD}/OneDrive-Exemple`
+const SHARE = `${ACCOUNT}/Fichiers de MARTIN, Julie - Projet-X`
+const LIBS = `${CLOUD}/OneDrive-Bibliothèquespartagées-OneDrive-Exemple`
+const PINNED = `${HOME}/Bureau/Essais`
+// macOS hands some names back decomposed: « Réunions » as R + e + ◌́.
+const NFD = 'Réunions'
+
+type Node = [name: string, kind: 'file' | 'dir', size?: number]
+const disk = (): Record<string, Node[]> => ({
+  [CLOUD]: [['.DS_Store', 'file'], ['OneDrive-Exemple', 'dir'], ['OneDrive-Bibliothèquespartagées-OneDrive-Exemple', 'dir']],
+  [ACCOUNT]: [['Documents', 'dir'], ['Fichiers de MARTIN, Julie - Projet-X', 'dir'], ['Fichiers de conversation Microsoft Teams', 'dir']],
+  [SHARE]: [
+    ['.849C9593-D756-4E56-8D6E-42412F2A707B', 'file'],
+    ['~$Plan.docx', 'file', 162],
+    ['Plan.docx', 'file', 20_480],
+    ['processus', 'dir'],
+    [NFD, 'dir'],
+    ['Archives', 'dir'],
+  ],
+  [`${SHARE}/processus`]: [['demande-de-modification.bpmn', 'file', 5_200]],
+  [`${SHARE}/Archives`]: [],
+  [`${SHARE}/${NFD}`]: [],
+  [LIBS]: [['00_Templates', 'dir']],
+  [PINNED]: [['notes.md', 'file', 300]],
+})
+
+const BAND = {
+  plugin: 'nexus-live',
+  component: 'Pane',
+  requestId: 'nexus-dossiers',
+  props: { title: 'Dossiers partagés', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+} as const
+
+type On = Parameters<Parameters<typeof test>[1]>[1]
+
+/** Stubs the disk, the store and the side effects; returns what the mod did. */
+function machine(on: On, seed: Record<string, unknown> = {}, env: Record<string, string> = { HOME }) {
+  const tree = disk()
+  const store: Record<string, unknown> = { ...seed }
+  const did = { runs: [] as string[][], toasts: [] as string[], fills: [] as string[], opened: [] as string[] }
+  const entry = ([name, kind, size = 0]: Node) => ({ name, kind, size, mtimeMs: 0, isLink: false })
+  // These tests run on macOS or Linux, where the engine reads C:/… as relative to the session's folder.
+  const at = (path: string) => (path.includes('C:/') ? path.slice(path.indexOf('C:/')) : path)
+  const find = (path: string) => {
+    const cut = path.lastIndexOf('/')
+    return tree[path.slice(0, cut)]?.find(n => n[0] === path.slice(cut + 1))
+  }
+  // Nothing sits beneath the plugin: each hook here stands for the engine.
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.panes', () => ({ value: did.opened.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) }))
+  on('env.get', (_, e) => ({ value: env[e.name] }))
+  on('fs.read', () => {
+    throw new Error('ENOENT')
+  })
+  on('fs.list', (_, e) => {
+    const list = tree[at(e.path)]
+    if (!list) throw new Error('ENOENT')
+    return { value: list.map(entry) }
+  })
+  on('fs.exists', (_, e) => ({ value: e.path in tree || !!find(e.path) }))
+  on('fs.stat', (_, e) => {
+    const node = e.path in tree ? ([e.path, 'dir'] as Node) : find(e.path)
+    if (!node) throw new Error('ENOENT')
+    return { value: { kind: node[1], size: 0, mtimeMs: 0, isLink: false } }
+  })
+  on('store.get', (_, e) => ({ value: store[e.key] }))
+  on('store.set', (_, e) => {
+    store[e.key] = e.value
+    return { value: undefined }
+  })
+  on('process.run', (_, e) => {
+    did.runs.push([...e.argv])
+    if (e.argv[0] === 'mkdir') {
+      const path = e.argv[1]!
+      const cut = path.lastIndexOf('/')
+      tree[path.slice(0, cut)]!.push([path.slice(cut + 1), 'dir'])
+      tree[path] = []
+    }
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false, stream: 'stdout' } }
+  })
+  on('ui.toast', (_, e) => {
+    did.toasts.push(e.text)
+    return { value: undefined }
+  })
+  on('ui.open', (_, e) => {
+    did.opened.push(e.id)
+    return { value: { isPlaced: true } }
+  })
+  on('prompt.fill', (_, e) => {
+    did.fills.push(e.text)
+    return { isFilled: true }
+  })
+  return { tree, store, did }
+}
+
+const start = ($: Parameters<Parameters<typeof test>[1]>[0]) =>
+  $.session.start({ cwd: '/Users/test/projet', surface: 'terminal', isInteractive: true })
+
+test('le bandeau liste les dossiers partagés OneDrive, dossiers d’abord, sans fichiers cachés', async ($, on) => {
+  const { did } = machine(on)
+  await start($)
+  expect(did.opened).toContain('nexus-dossiers')
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const has = (text: string) => expect(texts, `${surface} ${text}`).toContain(text)
+    has('▾ Projet-X')
+    has('partagé par MARTIN, Julie')
+    has('▸ Bibliothèques SharePoint')
+    has('Exemple')
+    // NFD on disk, NFC on screen.
+    has('▸ Réunions')
+    // Folders first, in French order, then files.
+    const order = ['▸ Archives', '▸ processus', '▸ Réunions', '· Plan.docx'].map(t => texts.indexOf(t))
+    expect(order.every(i => i >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    // Hidden, lock and Teams files stay out; the libraries stay closed.
+    expect(texts.some(t => /~\$Plan|849C9593|Teams|00_Templates/.test(t ?? ''))).toBe(false)
+    if (surface === 'terminal') {
+      // The terminal paints a fill's alpha as an opaque color: none here.
+      const fills = (await ui.findAll({ type: 'Box' })).map(b => b.props.backgroundColor).filter(Boolean)
+      expect(fills.filter(c => /^#[0-9a-f]{8}$/i.test(String(c)))).toEqual([])
+    }
+    await ui.unmount()
+  }
+})
+
+test('ouvrir un dossier, puis y créer un sous-dossier ; un nom refusé par SharePoint ne crée rien', async ($, on) => {
+  const { did } = machine(on)
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const processus = `${SHARE}/processus`
+
+  await ui.press({ key: `d:${tag(processus)}` })
+  expect(await ui.find({ type: 'Text', text: '▾ processus' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: '◇ demande-de-modification.bpmn' })).toBeTruthy()
+
+  await ui.press({ key: 'nexus-dossiers-new' })
+  expect(await ui.find({ type: 'Text', text: 'Nouveau dossier dans « processus »' })).toBeTruthy()
+
+  await ui.input({ key: 'nexus-dossiers-name', text: 'Revue: v2', kind: 'submit' })
+  expect(did.runs).toEqual([])
+  expect(did.toasts.at(-1)).toMatch(/SharePoint refuse ces caractères/)
+
+  await ui.input({ key: 'nexus-dossiers-name', text: 'Revue', kind: 'submit' })
+  expect(did.runs).toEqual([['mkdir', `${processus}/Revue`]])
+  expect(did.toasts.at(-1)).toBe('Dossier « Revue » créé.')
+  expect(await ui.find({ type: 'Text', text: '▸ Revue' })).toBeTruthy()
+  expect(await ui.find({ type: 'Input', key: 'nexus-dossiers-name' })).toBeFalsy()
+
+  // Same name twice: refused before mkdir.
+  await ui.press({ key: 'nexus-dossiers-new' })
+  await ui.input({ key: 'nexus-dossiers-name', text: 'Revue', kind: 'submit' })
+  expect(did.runs.length).toBe(1)
+  expect(did.toasts.at(-1)).toBe('« Revue » existe déjà ici.')
+  await ui.unmount()
+})
+
+test('un fichier pressé est cité dans la question', async ($, on) => {
+  const { did } = machine(on)
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: `f:${tag(`${SHARE}/Plan.docx`)}` })
+  expect(did.fills).toEqual([`@"${SHARE}/Plan.docx" `])
+  await ui.unmount()
+})
+
+test('/nexus-dossiers ajouter, retirer et nouveau', async ($, on) => {
+  const { store, did } = machine(on)
+  await start($)
+
+  const added = await $.command.run({ command: 'nexus-dossiers', args: 'ajouter "~/Bureau/Essais/"' })
+  expect(added.text).toBe(`Dossier épinglé : ${PINNED}`)
+  expect(store['pinned-folders']).toEqual([PINNED])
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: '▸ Essais' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: 'épinglé' })).toBeTruthy()
+
+  expect((await $.command.run({ command: 'nexus-dossiers', args: 'ajouter /nulle/part' })).text).toBe('Aucun dossier à « /nulle/part ».')
+  expect((await $.command.run({ command: 'nexus-dossiers', args: 'nouveau Revue' })).text).toMatch(/Choisis d’abord un dossier/)
+
+  // A folder pressed in the band is where « nouveau » creates.
+  await ui.press({ key: `d:${tag(PINNED)}` })
+  expect((await $.command.run({ command: 'nexus-dossiers', args: 'nouveau Revue' })).text).toBe(`Dossier créé : ${PINNED}/Revue`)
+  expect(did.runs).toEqual([['mkdir', `${PINNED}/Revue`]])
+
+  expect((await $.command.run({ command: 'nexus-dossiers', args: 'retirer ~/Bureau/Essais' })).text).toBe(
+    `Dossier retiré du bandeau : ${PINNED}`,
+  )
+  expect(store['pinned-folders']).toEqual([])
+  expect(await ui.find({ type: 'Text', text: '▸ Essais' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('fermé à la main, le bandeau attend /nexus-dossiers pour revenir', async ($, on) => {
+  const { did, store } = machine(on, { 'folders-hidden': true })
+  await start($)
+  expect(did.opened).not.toContain('nexus-dossiers')
+  const ran = await $.command.run({ command: 'nexus-dossiers', args: '' })
+  expect(ran.text).toBe('Bandeau « Dossiers partagés » ouvert.')
+  expect(did.opened).toContain('nexus-dossiers')
+  expect(store['folders-hidden']).toBe(false)
+})
+
+test('Windows : le dossier OneDrive de %OneDriveCommercial%, fermé tant qu’on ne l’ouvre pas', async ($, on) => {
+  // No HOME there, no ~/Library/CloudStorage either.
+  const { tree } = machine(on, {}, { USERPROFILE: 'C:\\Users\\test', OneDriveCommercial: 'C:\\Users\\test\\OneDrive - Exemple' })
+  delete tree[CLOUD]
+  tree['C:/Users/test/OneDrive - Exemple'] = [['Nexus-partage', 'dir']]
+  await start($)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: '▸ OneDrive' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: 'Exemple' })).toBeTruthy()
+  await ui.press({ key: `d:${tag('C:/Users/test/OneDrive - Exemple')}` })
+  expect(await ui.find({ type: 'Text', text: '▸ Nexus-partage' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('un chemin collé ou glissé est nettoyé', () => {
+  expect(cleanPath('"~/Bureau/Essais/"', '/Users/test')).toBe('/Users/test/Bureau/Essais')
+  expect(cleanPath('/Users/test/Fichiers\\ de\\ MARTIN,\\ Julie\\ -\\ Projet\\ \\(X\\)', '/Users/test')).toBe(
+    '/Users/test/Fichiers de MARTIN, Julie - Projet (X)',
+  )
+  expect(cleanPath('C:\\Users\\test\\OneDrive - Exemple\\', '')).toBe('C:/Users/test/OneDrive - Exemple')
+})

@@ -60,8 +60,32 @@ export type SharedFile = { name: string; size: number; mtimeMs: number }
 /** What the pane draws: the workspace (without history), the catalog, the fields marked « Mis à jour », the shared files. */
 export type View = { ws: Workspace | null; catalog: Catalog | null; flash: string[]; files: SharedFile[] }
 
+/**
+ * A folder at the top of the « Dossiers partagés » band: a OneDrive shortcut (macOS), a pinned path,
+ * the OneDrive folder itself (Windows), the SharePoint libraries (macOS).
+ */
+export type FolderRoot = { kind: 'shared' | 'pinned' | 'account' | 'library'; path: string; label: string; detail: string }
+
+/** One entry of a listed folder, hidden and lock files left out. */
+export type FolderEntry = { name: string; isDir: boolean; size: number }
+
+/** What the band draws: its roots and the listing of each open folder (null: unreadable). */
+export type Folders = { roots: FolderRoot[]; listings: Record<string, FolderEntry[] | null> }
+
 declare module 'claude-code' {
   interface PluginState {
-    'nexus-live': { view: Shaped<View>; quote: string | null; isClosed: boolean }
+    'nexus-live': {
+      view: Shaped<View>
+      quote: string | null
+      isClosed: boolean
+      folders: Shaped<Folders>
+      /** Open folders; null until the person toggles one (the shared roots are then open). */
+      expanded: string[] | null
+      selected: string | null
+      /** The folder a « Nouveau dossier » field is open under. */
+      creating: string | null
+      /** The « Ajouter un dossier partagé » help is shown. */
+      adding: boolean
+    }
   }
 }
