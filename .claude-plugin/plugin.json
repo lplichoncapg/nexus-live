@@ -1,6 +1,6 @@
 {
   "name": "nexus-live",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Panneau « Ton espace, en direct » : l'espace PLM Nexus lu depuis workspaces/, sans serveur ni navigateur",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -9,6 +9,12 @@
       "title": "Dossier des espaces",
       "description": "Dossier qui contient current.json et <espace>/workspace.json, par exemple le dossier OneDrive partagé « Nexus-partage\\workspaces ». Vide : le dossier workspaces du projet ouvert.",
       "default": "workspaces"
+    },
+    "oneDriveUrl": {
+      "type": "string",
+      "title": "Adresse de OneDrive sur le Web",
+      "description": "Lien « Ouvrir OneDrive » du bandeau Dossiers partagés, par exemple https://<organisation>-my.sharepoint.com. Vide : la page d'accueil OneDrive de Microsoft 365.",
+      "default": "https://www.office.com/launch/onedrive"
     }
   }
 }

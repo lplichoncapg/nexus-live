@@ -34,6 +34,28 @@ C:\Users\<toi>\OneDrive - <organisation>\Nexus-partage\workspaces
 
 Laissé à `workspaces`, le mod lit le dossier `workspaces` du projet ouvert.
 
+## Dossiers partagés
+
+Le bandeau « Dossiers partagés » liste, à côté de la conversation, les dossiers OneDrive et SharePoint synchronisés sur le poste, avec leurs fichiers. Il s'ouvre au démarrage de la session et se relit toutes les 5 s quand il est affiché ; fermé à la main, il attend `/nexus-dossiers` pour revenir.
+
+- Sur macOS, il trouve les raccourcis vers les dossiers partagés (« Fichiers de <propriétaire> - <dossier> », ouverts d'office) et les bibliothèques SharePoint, dans `~/Library/CloudStorage`. Sous Windows, il montre le dossier OneDrive professionnel (`%OneDriveCommercial%`).
+- Presser un dossier l'ouvre ou le ferme et le sélectionne ; « + Sous-dossier » y crée un dossier (les caractères que SharePoint refuse sont refusés), « Finder » l'ouvre.
+- Presser un fichier le cite dans la question (`@"chemin"`).
+- « + Dossier partagé » explique comment ajouter un dossier partagé (un raccourci depuis OneDrive sur le Web : le mod ne peut pas partager lui-même) et permet d'épingler n'importe quel dossier du poste.
+
+Les mêmes actions en commande :
+
+```
+/nexus-dossiers                    ouvre le bandeau
+/nexus-dossiers ajouter <chemin>   épingle un dossier
+/nexus-dossiers retirer <chemin>   le retire du bandeau
+/nexus-dossiers nouveau <nom>      crée un sous-dossier dans le dossier sélectionné
+```
+
+Option « Adresse de OneDrive sur le Web » (`oneDriveUrl`) : le lien « Ouvrir OneDrive », par exemple `https://<organisation>-my.sharepoint.com`.
+
+`examples/processus/demande-de-modification.bpmn` est un processus fictif (demande de modification ECR → ECO, 3 couloirs) pour essayer le bandeau sur un dossier partagé.
+
 ## Vérifier
 
 ```

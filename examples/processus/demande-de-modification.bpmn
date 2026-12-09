@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Processus fictif, pour tester le bandeau « Dossiers partagés » et un futur aperçu BPMN. -->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  id="Definitions_ECR_ECO"
+                  targetNamespace="https://example.com/nexus/processus">
+  <bpmn:collaboration id="Collaboration_1">
+    <bpmn:participant id="Participant_1" name="Demande de modification (ECR → ECO)" processRef="Process_ECR_ECO" />
+  </bpmn:collaboration>
+
+  <bpmn:process id="Process_ECR_ECO" name="Demande de modification (ECR → ECO)" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_1">
+      <bpmn:lane id="Lane_Demandeur" name="Demandeur">
+        <bpmn:flowNodeRef>Start_Ecart</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_RedigerECR</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Completer</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_CCB" name="Comité de modification (CCB)">
+        <bpmn:flowNodeRef>Gateway_Complet</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Impact</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_Approuve</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Rejete</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Ingenierie" name="Ingénierie produit">
+        <bpmn:flowNodeRef>Task_EmettreECO</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_MajNomenclature</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Liberer</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Applique</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+
+    <bpmn:startEvent id="Start_Ecart" name="Écart constaté">
+      <bpmn:outgoing>Flow_1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:task id="Task_RedigerECR" name="Rédiger la demande de modification (ECR)">
+      <bpmn:incoming>Flow_1</bpmn:incoming>
+      <bpmn:outgoing>Flow_2</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_Complet" name="Dossier complet ?">
+      <bpmn:incoming>Flow_2</bpmn:incoming>
+      <bpmn:incoming>Flow_4</bpmn:incoming>
+      <bpmn:outgoing>Flow_3</bpmn:outgoing>
+      <bpmn:outgoing>Flow_5</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:task id="Task_Completer" name="Compléter la demande">
+      <bpmn:incoming>Flow_3</bpmn:incoming>
+      <bpmn:outgoing>Flow_4</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_Impact" name="Analyser l'impact (coût, délai, configuration)">
+      <bpmn:incoming>Flow_5</bpmn:incoming>
+      <bpmn:outgoing>Flow_6</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:exclusiveGateway id="Gateway_Approuve" name="Modification approuvée ?">
+      <bpmn:incoming>Flow_6</bpmn:incoming>
+      <bpmn:outgoing>Flow_7</bpmn:outgoing>
+      <bpmn:outgoing>Flow_8</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_Rejete" name="Demande rejetée">
+      <bpmn:incoming>Flow_7</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:task id="Task_EmettreECO" name="Émettre l'ordre de modification (ECO)">
+      <bpmn:incoming>Flow_8</bpmn:incoming>
+      <bpmn:outgoing>Flow_9</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_MajNomenclature" name="Mettre à jour la nomenclature et les plans">
+      <bpmn:incoming>Flow_9</bpmn:incoming>
+      <bpmn:outgoing>Flow_10</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:task id="Task_Liberer" name="Libérer la nouvelle révision">
+      <bpmn:incoming>Flow_10</bpmn:incoming>
+      <bpmn:outgoing>Flow_11</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:endEvent id="End_Applique" name="Modification appliquée">
+      <bpmn:incoming>Flow_11</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="Start_Ecart" targetRef="Task_RedigerECR" />
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_RedigerECR" targetRef="Gateway_Complet" />
+    <bpmn:sequenceFlow id="Flow_3" name="non" sourceRef="Gateway_Complet" targetRef="Task_Completer" />
+    <bpmn:sequenceFlow id="Flow_4" sourceRef="Task_Completer" targetRef="Gateway_Complet" />
+    <bpmn:sequenceFlow id="Flow_5" name="oui" sourceRef="Gateway_Complet" targetRef="Task_Impact" />
+    <bpmn:sequenceFlow id="Flow_6" sourceRef="Task_Impact" targetRef="Gateway_Approuve" />
+    <bpmn:sequenceFlow id="Flow_7" name="non" sourceRef="Gateway_Approuve" targetRef="End_Rejete" />
+    <bpmn:sequenceFlow id="Flow_8" name="oui" sourceRef="Gateway_Approuve" targetRef="Task_EmettreECO" />
+    <bpmn:sequenceFlow id="Flow_9" sourceRef="Task_EmettreECO" targetRef="Task_MajNomenclature" />
+    <bpmn:sequenceFlow id="Flow_10" sourceRef="Task_MajNomenclature" targetRef="Task_Liberer" />
+    <bpmn:sequenceFlow id="Flow_11" sourceRef="Task_Liberer" targetRef="End_Applique" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="Diagram_1">
+    <bpmndi:BPMNPlane id="Plane_1" bpmnElement="Collaboration_1">
+      <bpmndi:BPMNShape id="Participant_1_di" bpmnElement="Participant_1" isHorizontal="true">
+        <dc:Bounds x="100" y="60" width="1180" height="420" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Demandeur_di" bpmnElement="Lane_Demandeur" isHorizontal="true">
+        <dc:Bounds x="130" y="60" width="1150" height="140" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_CCB_di" bpmnElement="Lane_CCB" isHorizontal="true">
+        <dc:Bounds x="130" y="200" width="1150" height="140" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Ingenierie_di" bpmnElement="Lane_Ingenierie" isHorizontal="true">
+        <dc:Bounds x="130" y="340" width="1150" height="140" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Start_Ecart_di" bpmnElement="Start_Ecart">
+        <dc:Bounds x="180" y="112" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="160" y="155" width="76" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_RedigerECR_di" bpmnElement="Task_RedigerECR">
+        <dc:Bounds x="260" y="90" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Completer_di" bpmnElement="Task_Completer">
+        <dc:Bounds x="420" y="90" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Complet_di" bpmnElement="Gateway_Complet" isMarkerVisible="true">
+        <dc:Bounds x="455" y="245" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="436" y="302" width="88" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Impact_di" bpmnElement="Task_Impact">
+        <dc:Bounds x="580" y="230" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Approuve_di" bpmnElement="Gateway_Approuve" isMarkerVisible="true">
+        <dc:Bounds x="735" y="245" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="700" y="215" width="120" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Rejete_di" bpmnElement="End_Rejete">
+        <dc:Bounds x="862" y="252" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="838" y="295" width="84" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_EmettreECO_di" bpmnElement="Task_EmettreECO">
+        <dc:Bounds x="700" y="370" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_MajNomenclature_di" bpmnElement="Task_MajNomenclature">
+        <dc:Bounds x="860" y="370" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Liberer_di" bpmnElement="Task_Liberer">
+        <dc:Bounds x="1020" y="370" width="120" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Applique_di" bpmnElement="End_Applique">
+        <dc:Bounds x="1182" y="392" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1150" y="435" width="100" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
+        <di:waypoint x="216" y="130" /><di:waypoint x="260" y="130" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2">
+        <di:waypoint x="320" y="170" /><di:waypoint x="320" y="270" /><di:waypoint x="455" y="270" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3">
+        <di:waypoint x="480" y="245" /><di:waypoint x="480" y="170" />
+        <bpmndi:BPMNLabel><dc:Bounds x="486" y="200" width="20" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_4_di" bpmnElement="Flow_4">
+        <di:waypoint x="420" y="130" /><di:waypoint x="400" y="130" /><di:waypoint x="400" y="270" /><di:waypoint x="455" y="270" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_5_di" bpmnElement="Flow_5">
+        <di:waypoint x="505" y="270" /><di:waypoint x="580" y="270" />
+        <bpmndi:BPMNLabel><dc:Bounds x="533" y="252" width="18" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_6_di" bpmnElement="Flow_6">
+        <di:waypoint x="700" y="270" /><di:waypoint x="735" y="270" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_7_di" bpmnElement="Flow_7">
+        <di:waypoint x="785" y="270" /><di:waypoint x="862" y="270" />
+        <bpmndi:BPMNLabel><dc:Bounds x="814" y="252" width="20" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_8_di" bpmnElement="Flow_8">
+        <di:waypoint x="760" y="295" /><di:waypoint x="760" y="370" />
+        <bpmndi:BPMNLabel><dc:Bounds x="766" y="325" width="18" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_9_di" bpmnElement="Flow_9">
+        <di:waypoint x="820" y="410" /><di:waypoint x="860" y="410" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_10_di" bpmnElement="Flow_10">
+        <di:waypoint x="980" y="410" /><di:waypoint x="1020" y="410" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_11_di" bpmnElement="Flow_11">
+        <di:waypoint x="1140" y="410" /><di:waypoint x="1182" y="410" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

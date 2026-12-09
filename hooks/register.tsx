@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
 import type { Catalog, Doc, Entry, Item, Source, View, Workspace } from '../types'
+import { folderClosed, registerFolders, startFolders } from './folders'
 
 // Read-only view of the Nexus workspace. nexus/store.py stays the only writer.
 type Api = Parameters<Hook<'session.start'>>[0]
@@ -179,6 +180,7 @@ export const register: Register = (on, options) => {
     void openPane($)
     await refresh($)
     $.clock.every(POLL_MS, () => refresh($))
+    await startFolders($)
     return next(e)
   })
 
@@ -192,6 +194,7 @@ export const register: Register = (on, options) => {
   on('ui.close', async ($, e, next) => {
     const closed = await next(e)
     if (e.id === PANE && e.origin.kind !== 'unload') await update($, isClosed, () => true)
+    await folderClosed($, e)
     return closed
   })
 
@@ -514,4 +517,6 @@ export const register: Register = (on, options) => {
       </Box>
     )
   })
+
+  registerFolders(on, options)
 }
