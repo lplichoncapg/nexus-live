@@ -228,18 +228,36 @@ export const register: Register = (on, options) => {
     const Svg = 'Svg' in el ? el.Svg : null // the terminal draws no Svg
     const { ws, catalog, flash: flashed } = await read($, view)
     const open = await read($, quote)
-    const isWide = (e.props.bodyColumns ?? 80) >= 50
+    const cols = e.props.bodyColumns ?? 80
+    // The terminal paints a fill's alpha as an opaque color (grey under grey text, orange under orange text).
+    // There: no tinted fills, theme colors on text and borders, and solid theme fills for the badges.
+    const tty = e.surface === 'terminal'
+    const fill = (tone: Tone) => (tty ? undefined : TONES[tone].tint)
+    const edge = (tone: Tone) => (tty ? TONES[tone].text : TONES[tone].line)
+    // Terminal: labels in a column of fixed cells, sized to the longest label; elsewhere a share of the width.
+    const labelCells = tty
+      ? Math.min(22, 1 + Math.max(12, 'Personnes proposées'.length, ...(catalog?.fields ?? []).map(f => f.label.length)))
+      : 0
+    const isWide = cols >= (tty ? labelCells + 32 : 50)
 
     const hide = (
       <Button key="nexus-live-hide" dimColor onPress={() => hidePane($)}>
         Masquer
       </Button>
     )
-    const chip = (text: string, tone: Tone) => (
-      <Box backgroundColor={TONES[tone].tint} paddingX="xs">
-        <Text color={TONES[tone].text} weight="semibold" size="footnote">{text}</Text>
-      </Box>
-    )
+    const chip = (text: string, tone: Tone) =>
+      !tty ? (
+        <Box backgroundColor={TONES[tone].tint} paddingX="xs">
+          <Text color={TONES[tone].text} weight="semibold" size="footnote">{text}</Text>
+        </Box>
+      ) : tone === 'neutral' ? (
+        <Text color={TONES.neutral.text}>{text}</Text>
+      ) : (
+        // The theme's own fill and its text-on-color: a badge that reads on a light or a dark terminal.
+        <Box backgroundColor={TONES[tone].text} paddingX="xs">
+          <Text color="inverseText" weight="bold">{text}</Text>
+        </Box>
+      )
 
     if (!ws || !catalog) {
       return (
@@ -248,7 +266,7 @@ export const register: Register = (on, options) => {
             <Text dimColor size="caption" weight="semibold">PLM NEXUS · TON ESPACE, EN DIRECT</Text>
             {hide}
           </Box>
-          <Box flexDirection="column" gap="xs" padding="lg" alignItems="center" backgroundColor={TONES.accent.tint} borderStyle="round" borderColor={TONES.accent.line}>
+          <Box flexDirection="column" gap="xs" padding="lg" alignItems="center" backgroundColor={fill('accent')} borderStyle="round" borderColor={edge('accent')}>
             <Text size="heading" weight="semibold">En attente de la création de l'espace…</Text>
             <Text dimColor>
               Lance <Text weight="bold">/nexus-init</Text> dans la conversation.
@@ -280,7 +298,7 @@ export const register: Register = (on, options) => {
             ))}
           </Box>
           {shown && (
-            <Box flexDirection="column" backgroundColor={TONES.neutral.tint} paddingX="sm" paddingY="xs">
+            <Box flexDirection="column" backgroundColor={fill('neutral')} borderStyle={tty ? 'round' : undefined} borderColor={tty ? edge('neutral') : undefined} paddingX="sm" paddingY="xs">
               <Text italic size="footnote">« {shown[1].quote} »</Text>
               <Text dimColor size="caption">{shown[1].file}</Text>
             </Box>
@@ -289,18 +307,23 @@ export const register: Register = (on, options) => {
       )
     }
     // A list puts the lead and chips on their own line, then one line per item with its source.
-    const valueLines = (id: string, value: string | Item[], srcs: Source[], lead: JSX.Element[], chips: JSX.Element[]) =>
-      Array.isArray(value)
-        ? [
-            ...(lead.length || chips.length ? [line(`${id}:b`, [...lead, ...chips], [])] : []),
-            ...value.map((item, j) => line(`${id}.${j}`, [<Text>• {itemText(item)}</Text>], [item.source])),
-          ]
-        : [line(id, [...lead, <Text weight="medium">{frDate(value)}</Text>, ...chips], srcs)]
+    // Terminal: a list citing one place throughout (the usual case) cites it once, after its last item.
+    const where = (s?: Source) => (s ? `${s.file}#${s.loc}` : '')
+    const valueLines = (id: string, value: string | Item[], srcs: Source[], lead: JSX.Element[], chips: JSX.Element[]) => {
+      if (!Array.isArray(value)) return [line(id, [...lead, <Text weight="medium">{frDate(value)}</Text>, ...chips], srcs)]
+      const once = tty && value.length > 1 && value.every(item => item.source && where(item.source) === where(value[0]!.source))
+      return [
+        ...(lead.length || chips.length ? [line(`${id}:b`, [...lead, ...chips], [])] : []),
+        ...value.map((item, j) =>
+          line(`${id}.${j}`, [<Text>• {itemText(item)}</Text>], once && j < value.length - 1 ? [] : [item.source]),
+        ),
+      ]
+    }
 
     // Label and value side by side when the pane is wide, stacked otherwise.
     const row = (key: string, label: string, body: JSX.Element[]) => (
       <Box key={key} flexDirection={isWide ? 'row' : 'column'} columnGap="md" paddingY="xs">
-        <Box width={isWide ? '32%' : undefined} flexShrink={0}>
+        <Box width={isWide ? (tty ? labelCells : '32%') : undefined} flexShrink={0}>
           <Text dimColor size="footnote">{label}</Text>
         </Box>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} gap="xs">
@@ -325,7 +348,7 @@ export const register: Register = (on, options) => {
       }
       if (f?.status === 'disagreement') {
         body.push(
-          <Box key={`${key}:d`} flexDirection="column" gap="xs" paddingX="sm" paddingY="xs" backgroundColor={TONES.danger.tint} borderStyle="round" borderColor={TONES.danger.line}>
+          <Box key={`${key}:d`} flexDirection="column" gap="xs" paddingX="sm" paddingY="xs" backgroundColor={fill('danger')} borderStyle="round" borderColor={edge('danger')}>
             <Box flexDirection="row" columnGap="xs" alignItems="center" flexWrap="wrap">
               <Text color={TONES.danger.text} weight="semibold">⚠ Désaccord entre documents</Text>
               {chip('À confirmer', 'warning')}
@@ -341,7 +364,21 @@ export const register: Register = (on, options) => {
       return row(`f:${key}`, label, body)
     }
 
-    const card = (title: string, meta: JSX.Element, children: JSX.Element[]) => (
+    const card = (title: string, meta: JSX.Element, children: JSX.Element[]) =>
+      tty ? (
+        // Terminal: a heading over a rule, no frame of its own; the pane draws one, and each frame costs 4 columns.
+        <Box key={`s:${title}`} flexDirection="column">
+          <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="sm">
+            <Text weight="bold">
+              <Text color={TONES.accent.text}>● </Text>
+              {title}
+            </Text>
+            {meta}
+          </Box>
+          <Text color={TONES.neutral.text} wrap="truncate">{'─'.repeat(Math.max(1, cols - 2))}</Text>
+          {children}
+        </Box>
+      ) : (
       <Box key={`s:${title}`} flexDirection="column" gap="xs" paddingX="md" paddingY="sm" backgroundColor={TONES.neutral.tint} borderStyle="round" borderColor={TONES.neutral.line}>
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="sm" paddingBottom="xs">
           <Text size="heading" weight="semibold">
@@ -396,9 +433,24 @@ export const register: Register = (on, options) => {
     const done = ws.checklist.filter(c => c.validated).length
     const total = ws.checklist.length
     const checklist = card('Pour bien démarrer', chip(`${done} / ${total}`, done === total ? 'success' : 'neutral'), [
-      <Text dimColor size="footnote">{plural(done, 'module')} validé{done > 1 ? 's' : ''} sur {total}</Text>,
+      // The bar says it already on the terminal, and the heading's count too.
+      ...(tty ? [] : [<Text dimColor size="footnote">{plural(done, 'module')} validé{done > 1 ? 's' : ''} sur {total}</Text>]),
       <Progress label="Modules validés" value={done} max={total || 1} valueText={`${done} sur ${total}`} color={TONES.success.text} />,
-      ...ws.checklist.map(c => (
+      // Terminal: one line per module, its counts in columns that line up from one module to the next.
+      ...ws.checklist.map(c => tty ? (
+        <Box key={`c:${c.id}`} flexDirection="row" columnGap="sm" flexWrap={isWide ? undefined : 'wrap'}>
+          <Text color={c.validated ? TONES.success.text : TONES.neutral.text}>{c.validated ? '✔' : '○'}</Text>
+          <Box flexGrow={1} flexShrink={1}>
+            <Text weight="semibold" wrap="truncate-end">{c.label}</Text>
+          </Box>
+          <Box width={isWide ? 8 : undefined} flexShrink={0}>
+            <Text dimColor>{`${c.found} info${c.found > 1 ? 's' : ''}`}</Text>
+          </Box>
+          <Box width={isWide ? 17 : undefined} flexShrink={0}>
+            {c.toConfirm > 0 ? chip(`À confirmer (${c.toConfirm})`, 'warning') : c.validated ? chip('Validé', 'success') : null}
+          </Box>
+        </Box>
+      ) : (
         <Box key={`c:${c.id}`} flexDirection="row" columnGap="sm" paddingY="xs" alignItems="flex-start">
           <Text color={c.validated ? TONES.success.text : TONES.neutral.text}>{c.validated ? '✔' : '○'}</Text>
           <Box flexDirection="column" flexGrow={1} flexShrink={1}>
@@ -421,7 +473,7 @@ export const register: Register = (on, options) => {
     const disagreements = Object.values(F).filter(f => f.status === 'disagreement').length
     const proposed = ws.team.proposed.length
     const hero = (
-      <Box flexDirection="column" gap="sm" paddingX="md" paddingY="md" backgroundColor={TONES.accent.tint} borderStyle="round" borderColor={TONES.accent.line}>
+      <Box flexDirection="column" gap="sm" paddingX="md" paddingY={tty ? 0 : 'md'} backgroundColor={fill('accent')} borderStyle="round" borderColor={edge('accent')}>
         <Box flexDirection="row" justifyContent="space-between" alignItems="center">
           <Text color={TONES.accent.text} size="caption" weight="semibold">PLM NEXUS · TON ESPACE, EN DIRECT</Text>
           {hide}

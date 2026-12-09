@@ -122,10 +122,34 @@ test('chaque statut est affiché, après un appel à nexus/store.py', async ($, 
     // Équipe, documents, checklist
     await has(/^En attente de ton accord$/)
     await has(/^Fait foi pour le contrat$/)
-    await has(/Nexus a trouvé 2 informations/)
+    await has(surface === 'terminal' ? /^2 infos$/ : /Nexus a trouvé 2 informations/)
     await has(/^À confirmer \(1\)$/)
     await ui.unmount()
   }
+})
+
+test('terminal : aucun aplat translucide, une seule source pour une liste qui en cite une', async ($, on) => {
+  // Three tools from the same SOW section: the terminal cites it once, the desktop under each item.
+  const tools = ['Windchill', 'CATIA V5', 'SAP ECC'].map(tool => ({ tool, source: src(SOW, '§4', tool) }))
+  const ws = { ...WORKSPACE, fields: { ...WORKSPACE.fields, targetTools: entry({ value: tools, status: 'found', confidence: 1 }) } }
+  const files: Record<string, string> = { ...FILES, 'workspaces/aerolis-falcon/workspace.json': JSON.stringify(ws) }
+  on('fs.read', (_, e) => ({ value: files[file(e.path)]! }))
+  on('clock.now', () => ({ value: 1_000 }))
+  on('tool.call', () => ({ result: {} }))
+  await $.tool.call({ tool: 'Bash', command: STORE_CALL })
+
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 80 } })
+  const alpha = (await term.findAll({ type: 'Box' }))
+    .map(b => (b.props as { backgroundColor?: unknown }).backgroundColor)
+    .filter(c => typeof c === 'string' && /^#[0-9a-f]{8}$/i.test(c))
+  expect(alpha).toEqual([])
+  expect(await term.findAll({ type: 'Button', text: /^SOW · §4$/ })).toHaveLength(1)
+  expect(await term.find({ type: 'Text', text: /^• CATIA V5$/ })).toBeTruthy()
+  await term.unmount()
+
+  const desk = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await desk.findAll({ type: 'Button', text: /^SOW · §4$/ })).toHaveLength(3)
+  await desk.unmount()
 })
 
 test('« Mis à jour » marque un champ modifié depuis la lecture précédente', async ($, on) => {
