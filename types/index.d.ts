@@ -54,8 +54,11 @@ export type FieldDef = { key: string; label: string; block: string; module: stri
 
 export type Catalog = { total: number; fields: FieldDef[] }
 
-/** What the pane draws: the workspace (without history), the catalog, the fields marked « Mis à jour ». */
-export type View = { ws: Workspace | null; catalog: Catalog | null; flash: string[] }
+/** A file of <slug>/fichiers/, as the shared folder lists it. */
+export type SharedFile = { name: string; size: number; mtimeMs: number }
+
+/** What the pane draws: the workspace (without history), the catalog, the fields marked « Mis à jour », the shared files. */
+export type View = { ws: Workspace | null; catalog: Catalog | null; flash: string[]; files: SharedFile[] }
 
 declare module 'claude-code' {
   interface PluginState {

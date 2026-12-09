@@ -235,3 +235,32 @@ test("l'option « Dossier des espaces » lit un dossier partagé, avec le catalo
   expect(await ui.find({ type: 'Text', text: /^Cadence$/ })).toBeTruthy()
   await ui.unmount()
 })
+
+test('« Fichiers partagés » liste les fichiers du dossier de l\'espace, sans les fichiers temporaires', async ($, on) => {
+  const listed: string[] = []
+  on('fs.read', (_, e) => ({ value: FILES[file(e.path)]! }))
+  on('fs.list', (_, e) => {
+    listed.push(e.path.replace(/\\/g, '/'))
+    return {
+      value: [
+        { name: 'Planning_Aerolis_Falcon.xlsx', kind: 'file', size: 6870, mtimeMs: Date.UTC(2026, 11, 9, 10, 0), isLink: false },
+        { name: '~$Planning_Aerolis_Falcon.xlsx', kind: 'file', size: 165, mtimeMs: 0, isLink: false },
+        { name: 'archives', kind: 'dir', size: 0, mtimeMs: 0, isLink: false },
+      ],
+    }
+  })
+  on('clock.now', () => ({ value: 1_000 }))
+  on('tool.call', () => ({ result: {} }))
+  await $.tool.call({ tool: 'Bash', command: STORE_CALL })
+
+  expect(listed.some(p => p.endsWith('workspaces/aerolis-falcon/fichiers'))).toBe(true)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: /^Planning_Aerolis_Falcon\.xlsx$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /^XLSX$/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /Mis à jour le .* · 7 Ko/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: /~\$Planning/ })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: /archives/ })).toBeFalsy()
+    await ui.unmount()
+  }
+})

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
-import type { Catalog, Doc, Entry, Item, Source, View, Workspace } from '../types'
+import type { Catalog, Doc, Entry, Item, SharedFile, Source, View, Workspace } from '../types'
 
 // Read-only view of the Nexus workspace. nexus/store.py stays the only writer.
 type Api = Parameters<Hook<'session.start'>>[0]
@@ -11,8 +11,8 @@ const TITLE = 'Ton espace, en direct'
 const FLASH_MS = 10_000
 const POLL_MS = 2_000
 
-const view = atom({ plugin: 'nexus-live', key: 'view' } as const, { ws: null, catalog: null, flash: [] } as View, {
-  shape: 'view-1',
+const view = atom({ plugin: 'nexus-live', key: 'view' } as const, { ws: null, catalog: null, flash: [], files: [] } as View, {
+  shape: 'view-2',
 })
 // Id of the source badge whose quote is shown, or null.
 const quote = atom({ plugin: 'nexus-live', key: 'quote' } as const, null as string | null)
@@ -64,6 +64,11 @@ const TONES: Record<Tone, { text: string; tint: string; line: string }> = {
   neutral: { text: 'subtle', tint: '#8080801a', line: '#80808033' },
 }
 
+const pad = (n: number) => String(n).padStart(2, '0')
+const stamp = (ms: number) => {
+  const d = new Date(ms)
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} à ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 const xml = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 export function timelineSvg(ws: Workspace): string | null {
@@ -149,7 +154,7 @@ export async function refresh($: Api) {
     stamps = {}
     slug = null
     flash = {}
-    return setView($, { ws: null, catalog: null, flash: [] })
+    return setView($, { ws: null, catalog: null, flash: [], files: [] })
   }
   // The project's catalog when the session runs in it, else the copy shipped with the mod.
   // ponytail: copy of nexus/fields.json, to refresh by hand when the catalog changes.
@@ -164,8 +169,13 @@ export async function refresh($: Api) {
   if (stamps) for (const k in fresh) if (fresh[k] && fresh[k] !== stamps[k]) flash[k] = now + FLASH_MS
   stamps = fresh
   flash = Object.fromEntries(Object.entries(flash).filter(([, until]) => until > now))
+  // Files shared beside the workspace (the Excel planning…), listed by name.
+  const files: SharedFile[] = (await $.fs.list(`${dir}/${ws.slug}/fichiers`).catch(() => []))
+    .filter(f => f.kind === 'file' && !f.name.startsWith('~$') && !f.name.endsWith('.tmp'))
+    .map(f => ({ name: f.name, size: f.size, mtimeMs: f.mtimeMs }))
+    .sort((a, b) => a.name.localeCompare(b.name))
   const { history: _, ...rest } = ws
-  await setView($, { ws: rest, catalog, flash: Object.keys(flash).sort() })
+  await setView($, { ws: rest, catalog, flash: Object.keys(flash).sort(), files })
 }
 
 // ---------------------------------------------------------------- hooks
@@ -226,7 +236,7 @@ export const register: Register = (on, options) => {
     const el = $.ui.resolve(e)
     const { Box, Text, Button, Progress } = el
     const Svg = 'Svg' in el ? el.Svg : null // the terminal draws no Svg
-    const { ws, catalog, flash: flashed } = await read($, view)
+    const { ws, catalog, flash: flashed, files = [] } = await read($, view)
     const open = await read($, quote)
     const isWide = (e.props.bodyColumns ?? 80) >= 50
 
@@ -456,6 +466,22 @@ export const register: Register = (on, options) => {
         {checklist}
         {blocks}
         {card('Documents', chip(String(docs.length), 'neutral'), docs.length ? docs.map(docLine) : [<Text dimColor italic>Aucun document classé</Text>])}
+        {card('Fichiers partagés', chip(String(files.length), 'neutral'), files.length
+          ? [
+              ...files.map(f => (
+                <Box key={`x:${f.name}`} flexDirection="column" paddingY="xs" gap="xs">
+                  <Box flexDirection="row" flexWrap="wrap" columnGap="xs" rowGap="xs" alignItems="center">
+                    {chip((f.name.split('.').pop() ?? '').toUpperCase(), 'accent')}
+                    <Text weight="semibold">{f.name}</Text>
+                  </Box>
+                  <Text dimColor size="footnote">
+                    Mis à jour le {stamp(f.mtimeMs)} · {Math.max(1, Math.round(f.size / 1024))} Ko
+                  </Text>
+                </Box>
+              )),
+              <Text dimColor size="caption">Dans le dossier partagé : {ws.slug}/fichiers</Text>,
+            ]
+          : [<Text dimColor italic>Aucun fichier. Le planning Excel se génère avec python nexus/planning.py {ws.slug}.</Text>])}
         {ws.updatedAt && (
           <Text dimColor size="caption">Dernière mise à jour : {new Date(ws.updatedAt).toLocaleTimeString('fr-FR')} · relecture automatique</Text>
         )}
