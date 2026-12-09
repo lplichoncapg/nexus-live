@@ -1,0 +1,14 @@
+{
+  "name": "nexus-live",
+  "version": "0.2.0",
+  "description": "Panneau « Ton espace, en direct » : l'espace PLM Nexus lu depuis workspaces/, sans serveur ni navigateur",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "workspacesDir": {
+      "type": "string",
+      "title": "Dossier des espaces",
+      "description": "Dossier qui contient current.json et <espace>/workspace.json, par exemple le dossier OneDrive partagé « Nexus-partage\\workspaces ». Vide : le dossier workspaces du projet ouvert.",
+      "default": "workspaces"
+    }
+  }
+}

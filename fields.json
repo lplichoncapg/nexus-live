@@ -1,0 +1,36 @@
+{
+  "total": 22,
+  "modules": [
+    { "id": "contract", "label": "Contrat et handover" },
+    { "id": "plan", "label": "Plan projet" },
+    { "id": "team", "label": "Équipe" },
+    { "id": "documents", "label": "Documents de référence" },
+    { "id": "tools", "label": "Outils du projet" },
+    { "id": "context", "label": "Contexte et connaissances" },
+    { "id": "invite", "label": "Inviter l'équipe" }
+  ],
+  "fields": [
+    { "key": "name", "label": "Nom de l'espace", "block": "project", "module": "contract", "sow": "§1", "type": "text", "required": true },
+    { "key": "client", "label": "Client", "block": "project", "module": "contract", "sow": "§1", "type": "text", "required": true },
+    { "key": "program", "label": "Programme", "block": "project", "module": "contract", "sow": "§1", "type": "text", "required": true },
+    { "key": "opportunityNumber", "label": "N° d'opportunité", "block": "project", "module": "contract", "sow": "§1", "type": "text" },
+    { "key": "projectCode", "label": "Code projet", "block": "project", "module": "contract", "sow": "§1", "type": "text" },
+    { "key": "contractType", "label": "Type de contrat", "block": "project", "module": "contract", "sow": "§3", "type": "text" },
+    { "key": "workOrder", "label": "Work order", "block": "project", "module": "contract", "sow": "§9", "type": "text" },
+    { "key": "clientContacts", "label": "Contacts client", "block": "project", "module": "contract", "sow": "§8", "type": "list", "item": ["name", "role", "email"] },
+    { "key": "industry", "label": "Industrie", "block": "context", "module": "context", "sow": "§2", "type": "text" },
+    { "key": "domain", "label": "Domaine", "block": "context", "module": "context", "sow": "§2", "type": "text" },
+    { "key": "phase", "label": "Phase", "block": "context", "module": "context", "sow": "§2", "type": "text" },
+    { "key": "situation", "label": "Situation", "block": "context", "module": "context", "sow": "§2", "type": "text" },
+    { "key": "currentTools", "label": "Outils actuels", "block": "context", "module": "tools", "sow": "§4", "type": "list", "item": ["tool", "version", "note"] },
+    { "key": "targetTools", "label": "Outils cibles", "block": "context", "module": "tools", "sow": "§4", "type": "list", "item": ["tool", "version", "note"] },
+    { "key": "method", "label": "Méthode", "block": "delivery", "module": "plan", "sow": "§5", "type": "text" },
+    { "key": "cadence", "label": "Cadence", "block": "delivery", "module": "plan", "sow": "§5", "type": "text" },
+    { "key": "startDate", "label": "Date de début", "block": "delivery", "module": "plan", "sow": "§6", "type": "date" },
+    { "key": "endDate", "label": "Date de fin", "block": "delivery", "module": "plan", "sow": "§6", "type": "date" },
+    { "key": "milestones", "label": "Jalons", "block": "delivery", "module": "plan", "sow": "§6", "type": "list", "item": ["date", "label"] },
+    { "key": "workPackages", "label": "Work packages", "block": "delivery", "module": "plan", "sow": "§7", "type": "list", "item": ["code", "label"] },
+    { "key": "deliverables", "label": "Livrables", "block": "delivery", "module": "plan", "sow": "§7", "type": "list", "item": ["label", "wp", "due"] },
+    { "key": "profiles", "label": "Profils", "block": "team", "module": "team", "sow": "§8", "type": "list", "item": ["role", "count", "responsibility"] }
+  ]
+}
