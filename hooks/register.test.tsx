@@ -56,7 +56,7 @@ const PANE = {
   plugin: 'nexus-live',
   component: 'Pane',
   requestId: 'nexus-live',
-  props: { title: 'Ton espace, en direct', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  props: { title: 'Dashboard', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
 
 // The engine hands fs.read an absolute path, resolved against the session's folder.

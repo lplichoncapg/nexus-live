@@ -1,6 +1,6 @@
 {
   "name": "nexus-live",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Panneau « Ton espace, en direct » : l'espace PLM Nexus lu depuis workspaces/, sans serveur ni navigateur, et l'aperçu des fichiers BPMN",
   "types": "./types/index.d.ts",
   "userConfig": {

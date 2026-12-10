@@ -4,17 +4,17 @@ import type { Hook, PluginOptions, RenderInput } from 'claude-code'
 import type { FolderEntry, FolderRoot, Folders } from '../types'
 import { cleanPath, getHome } from './paths'
 import { isBpmn, showPreview } from './preview'
-import { SPACE } from './space'
+import { isDocPane, SPACE } from './space'
 
 export { cleanPath }
 
 // « Dossiers partagés »: the OneDrive / SharePoint folders synced on this computer, as a tree in the right
-// column of the « Ton espace » pane. Adding a share happens on OneDrive's side (a shortcut, then the sync);
+// column of each of the mod's tabs (« Dashboard » and one per BPMN document). Adding a share happens on OneDrive's side (a shortcut, then the sync);
 // here the band lists, creates sub-folders, pins local folders and cites a file in the prompt.
 type Api = Parameters<Hook<'session.start'>>[0]
 
 export const FOLDERS = 'nexus-dossiers'
-// The pane the band is drawn in: register.tsx's « Ton espace ».
+// The panes the band is drawn in: register.tsx's « Dashboard » and every document tab (preview.tsx).
 const POLL_MS = 5_000
 const MAX_ENTRIES = 200
 // Beside the space from these widths (cells), the band that wide; narrower, it goes under the space.
@@ -126,7 +126,7 @@ async function openFolders($: Api, roots: FolderRoot[]) {
 }
 
 async function isShown($: Api) {
-  return (await read($, bandShown)) && (await $.ui.panes()).some(p => p.id === SPACE)
+  return (await read($, bandShown)) && (await $.ui.panes()).some(p => p.id === SPACE || isDocPane(p.id))
 }
 
 let last = ''
@@ -240,7 +240,7 @@ export function configureFolders(options: PluginOptions) {
 export async function startFolders($: Api) {
   await $.command.register({
     name: FOLDERS,
-    description: 'Déplier les dossiers partagés OneDrive / SharePoint à droite de « Ton espace »',
+    description: 'Déplier les dossiers partagés OneDrive / SharePoint à droite de chaque onglet du mod',
     argumentHint: '[ajouter <chemin> | retirer <chemin> | nouveau <nom>]',
   })
   const hidden = await $.store.get(HIDDEN_KEY)
@@ -279,7 +279,7 @@ export async function folderCommand($: Api, raw: string): Promise<string | null>
 }
 
 /**
- * The band, for the « Ton espace » pane `e` whose body is `total` cells wide: beside the space (`side`,
+ * The band, for the pane `e` (« Dashboard » or a document tab) whose body is `total` cells wide: beside the space (`side`,
  * `width` cells taken from the right) or under it; null while folded.
  */
 export async function drawFolders($: Api, e: RenderInput<'Pane'>, total: number) {
@@ -443,7 +443,7 @@ export async function drawFolders($: Api, e: RenderInput<'Pane'>, total: number)
 
       {roots.length ? (
         <Text dimColor size="footnote">
-          Un fichier pressé est cité dans ta question (@), un .bpmn s'ouvre en aperçu dans l'espace.
+          Un fichier pressé est cité dans ta question (@), un .bpmn s'ouvre dans son onglet.
         </Text>
       ) : null}
     </Box>

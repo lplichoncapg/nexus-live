@@ -1,10 +1,10 @@
 # nexus-live
 
-Mod Claude Code : le panneau « Ton espace, en direct » affiche un espace de mission PLM Nexus à côté de la conversation, dans Claude Code Desktop. Il lit `current.json` puis `<espace>/workspace.json` dans le dossier des espaces, se met à jour après chaque appel à `nexus/store.py` et toutes les 2 s, et n'écrit jamais rien. Données de démonstration entièrement fictives.
+Mod Claude Code : l'onglet « Dashboard » affiche un espace de mission PLM Nexus à côté de la conversation, dans le terminal et dans Claude Code Desktop. Il lit `current.json` puis `<espace>/workspace.json` dans le dossier des espaces, se met à jour après chaque appel à `nexus/store.py` et toutes les 2 s, et n'écrit jamais rien. Données de démonstration entièrement fictives.
 
 Le bloc « Fichiers partagés » liste les fichiers du dossier `<espace>/fichiers/` (par exemple le planning Excel), avec leur date de mise à jour.
 
-Le panneau s'ouvre au démarrage de la session. « Masquer » le ferme ; « Afficher l'espace Nexus », au-dessus de la zone de saisie, le rouvre, comme la commande `/nexus-live`.
+L'onglet s'ouvre au démarrage de la session. « Masquer » le ferme ; « Afficher l'espace Nexus », au-dessus de la zone de saisie, le rouvre, comme la commande `/nexus-live`. Chaque fichier BPMN ouvert a son propre onglet à côté (voir « Aperçu BPMN »).
 
 ## Installer
 
@@ -38,11 +38,11 @@ Laissé à `workspaces`, le mod lit le dossier `workspaces` du projet ouvert.
 
 ## Dossiers partagés
 
-Le bandeau « Dossiers partagés » est la colonne de droite du panneau « Ton espace » : il liste les dossiers OneDrive et SharePoint synchronisés sur le poste, avec leurs fichiers. Quand le panneau est trop étroit, il passe sous l'espace. Il se relit toutes les 5 s quand il est affiché. « Masquer » le replie, y compris pour les sessions suivantes ; « Dossiers partagés », en haut du panneau, ou `/nexus-dossiers` le déplie.
+Le bandeau « Dossiers partagés » est la colonne de droite de chaque onglet du mod, « Dashboard » comme les onglets de documents : il liste les dossiers OneDrive et SharePoint synchronisés sur le poste, avec leurs fichiers. Quand le panneau est trop étroit, il passe dessous. Il se relit toutes les 5 s quand il est affiché. « Masquer » le replie dans tous les onglets, y compris pour les sessions suivantes ; « Dossiers partagés », en haut de l'onglet, ou `/nexus-dossiers` le déplie.
 
 - Sur macOS, il trouve les raccourcis vers les dossiers partagés (« Fichiers de <propriétaire> - <dossier> », ouverts d'office) et les bibliothèques SharePoint, dans `~/Library/CloudStorage`. Sous Windows, il montre le dossier OneDrive professionnel (`%OneDriveCommercial%`).
 - Presser un dossier l'ouvre ou le ferme et le sélectionne ; « + Dossier » y crée un dossier (les caractères que SharePoint refuse sont refusés), « Finder » l'ouvre.
-- Presser un fichier le cite dans la question (`@"chemin"`) ; un fichier `.bpmn` s'ouvre en aperçu dans « Ton espace » (voir plus bas).
+- Presser un fichier le cite dans la question (`@"chemin"`) ; un fichier `.bpmn` s'ouvre dans son propre onglet (voir plus bas).
 - « + Partagé » explique comment ajouter un dossier partagé (un raccourci depuis OneDrive sur le Web : le mod ne peut pas partager lui-même) et permet d'épingler n'importe quel dossier du poste.
 
 Les mêmes actions en commande :
@@ -58,7 +58,7 @@ Option « Adresse de OneDrive sur le Web » (`oneDriveUrl`) : le lien « Ouvrir 
 
 ## Aperçu BPMN
 
-Un fichier BPMN 2.0 (`.bpmn`) s'affiche en schéma dans « Ton espace » : dans la colonne de gauche quand la place le permet (**Aperçu | Espace | Dossiers partagés**), sinon en bas du panneau, sur toute sa largeur. Dans le terminal, il est dessiné en caractères (couloirs, tâches, passerelles, flux et libellés) ; dans Claude Code Desktop, en image, aux couleurs de PLM Nexus, avec le détail de chaque élément au survol. Le mod lit la mise en page enregistrée dans le fichier (DI, comme l'écrivent bpmn.io, Camunda Modeler ou Signavio) ; un fichier qui n'en a pas est disposé automatiquement. L'aperçu se relit à chaque modification du fichier, y compris quand Claude l'édite, et une version qui ne se lit pas laisse la précédente affichée avec l'erreur. Rien n'est jamais écrit.
+Chaque fichier BPMN 2.0 (`.bpmn`) ouvert s'affiche en schéma dans son propre onglet, à côté de « Dashboard », avec les dossiers partagés à droite. Dans le terminal, il est dessiné en caractères (couloirs, tâches, passerelles, flux et libellés) ; dans Claude Code Desktop, en image, aux couleurs de PLM Nexus, avec le détail de chaque élément au survol. Le mod lit la mise en page enregistrée dans le fichier (DI, comme l'écrivent bpmn.io, Camunda Modeler ou Signavio) ; un fichier qui n'en a pas est disposé automatiquement. L'aperçu se relit à chaque modification du fichier, y compris quand Claude l'édite, et une version qui ne se lit pas laisse la précédente affichée avec l'erreur. Rien n'est jamais écrit.
 
 Pour l'ouvrir :
 
@@ -66,7 +66,7 @@ Pour l'ouvrir :
 - `/nexus-apercu <chemin>`, ou `/nexus-apercu` seul pour rouvrir le dernier ;
 - « Voir l'aperçu BPMN », proposé au-dessus de la zone de saisie quand Claude vient de lire ou d'écrire un `.bpmn`.
 
-À l'ouverture, le panneau demande plus de largeur. Les panneaux du mod se rangent à droite de la conversation, et Claude Code leur laisse au plus 45 % de la largeur du terminal, même redimensionnés à la main. Quand la place manque pour trois colonnes (c'est le cas sur un terminal d'environ 200 caractères), l'aperçu s'ouvre en bas du panneau, sur toute sa largeur, sous l'espace et les dossiers, et le panneau défile jusqu'à lui. Le schéma garde toute sa taille : < et > le font défiler de gauche à droite. Pour le voir en entier, « Agrandir » donne tout l'écran à l'aperçu ; Échap revient au panneau. « Fermer l'aperçu » le retire du panneau.
+Un même fichier rouvert retrouve son onglet. On passe d'un onglet à l'autre en le choisissant dans la barre d'onglets ; « Fermer » ou ctrl+x x le referment. Les onglets se rangent à droite de la conversation, et Claude Code leur laisse au plus 45 % de la largeur du terminal, même redimensionnés à la main. Le schéma garde toute sa taille : < et > le font défiler de gauche à droite. Pour le voir en entier, « Agrandir » donne tout l'écran à l'onglet ; Échap revient aux onglets.
 
 Dans l'aperçu (touches du terminal) :
 

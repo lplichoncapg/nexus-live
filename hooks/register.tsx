@@ -1,10 +1,10 @@
 import { atom, read, update } from 'claude-code'
-import type { Hook, Register } from 'claude-code'
+import type { Hook, Register, RenderInput } from 'claude-code'
 
 import type { Catalog, Doc, Entry, Item, SharedFile, Source, View, Workspace } from '../types'
 import { configureFolders, drawFolders, FOLDERS, folderCommand, setBand, startFolders } from './folders'
-import { drawPreviewColumn, previewOffer, registerPreview, startPreview } from './preview'
-import { hideSpace, openSpace, SPACE, SPACE_TITLE } from './space'
+import { drawDocument, forgetTab, glanceDocument, previewOffer, registerPreview, startPreview } from './preview'
+import { hideSpace, isDocPane, openSpace, SPACE, SPACE_TITLE } from './space'
 
 // Read-only view of the Nexus workspace. nexus/store.py stays the only writer.
 type Api = Parameters<Hook<'session.start'>>[0]
@@ -172,13 +172,34 @@ export async function refresh($: Api) {
 
 // ---------------------------------------------------------------- hooks
 
+type Band = Awaited<ReturnType<typeof drawFolders>>
+
+/** `inner` with the « Dossiers partagés » band at its right, or under it when the pane is narrow. */
+function withBand($: Api, e: RenderInput<'Pane'>, band: Band, inner: JSX.Element) {
+  if (!band) return inner
+  const { Box } = $.ui.resolve(e)
+  return band.side ? (
+    <Box flexDirection="row" columnGap={1}>
+      <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+        {inner}
+      </Box>
+      {band.element}
+    </Box>
+  ) : (
+    <Box flexDirection="column">
+      {inner}
+      {band.element}
+    </Box>
+  )
+}
+
 export const register: Register = (on, options) => {
   const configured = String(options.workspacesDir ?? '').trim()
   dir = (configured || 'workspaces').replace(/\\/g, '/').replace(/\/+$/, '')
   configureFolders(options)
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'nexus-live', description: 'Rouvrir le panneau « Ton espace, en direct »' })
+    await $.command.register({ name: 'nexus-live', description: 'Rouvrir l’onglet « Dashboard » de ton espace PLM Nexus' })
     await startFolders($)
     await startPreview($)
     void openSpace($)
@@ -199,13 +220,15 @@ export const register: Register = (on, options) => {
     await setBand($, true)
     await refresh($)
     const opened = await openSpace($)
-    return { text: opened.isPlaced ? 'Dossiers partagés dépliés à droite de « Ton espace ».' : `Panneau « ${SPACE_TITLE} » demandé.` }
+    return { text: opened.isPlaced ? 'Dossiers partagés dépliés à droite de chaque onglet.' : `Panneau « ${SPACE_TITLE} » demandé.` }
   })
 
-  // The person's close (the pane's own mark) comes through here.
+  // The person's close (the pane's own mark, ctrl+x x) comes through here: « Dashboard » offered again
+  // above the prompt, a document's tab forgotten.
   on('ui.close', async ($, e, next) => {
     const closed = await next(e)
     if (e.id === SPACE && e.origin.kind !== 'unload') await update($, isClosed, () => true)
+    if (isDocPane(e.id)) await forgetTab($, e.id)
     return closed
   })
 
@@ -232,6 +255,24 @@ export const register: Register = (on, options) => {
 
   registerPreview(on)
 
+  // A BPMN document's tab: the diagram, with the « Dossiers partagés » band at its right as on « Dashboard ».
+  on('ui.render', { component: 'Pane', requestId: /^nexus-bpmn-/ }, async ($, e) => {
+    if (e.props.placement === 'widget') {
+      const glance = await glanceDocument($, e)
+      if (glance) return glance
+    }
+    const { Button } = $.ui.resolve(e)
+    const bodyCols = e.props.bodyColumns ?? 80
+    const band = await drawFolders($, e, bodyCols)
+    const cols = band?.side ? bodyCols - band.width - 1 : bodyCols
+    const unfold = band ? null : (
+      <Button key="nexus-dossiers-show" plain={e.surface === 'terminal' || undefined} dimColor onPress={() => setBand($, true)}>
+        Dossiers partagés
+      </Button>
+    )
+    return withBand($, e, band, await drawDocument($, e, cols, unfold))
+  })
+
   // Guard: workspace.json is written by nexus/store.py only.
   on('tool.call', { tool: 'Write' }, ($, e, next) => (isWorkspaceFile(e.file_path) ? { deny: DENY } : next(e))).catch(
     ($, e, next) => (next.called ? next(e) : { deny: DENY }),
@@ -256,11 +297,7 @@ export const register: Register = (on, options) => {
     const bodyCols = e.props.bodyColumns ?? 80
     // The « Dossiers partagés » band: at the right when the body has room, else under the space.
     const band = await drawFolders($, e, bodyCols)
-    const rest = band?.side ? bodyCols - band.width - 1 : bodyCols
-    // The BPMN preview: at the left of the space when the rest has room for both, else at the bottom,
-    // the pane's whole width.
-    const aside = await drawPreviewColumn($, e, rest, bodyCols)
-    const cols = aside?.side ? rest - aside.width - 1 : rest
+    const cols = band?.side ? bodyCols - band.width - 1 : bodyCols
     // The terminal paints a fill's alpha as an opaque color (grey under grey text, orange under orange text).
     // There: no tinted fills, theme colors on text and borders, and solid theme fills for the badges.
     const tty = e.surface === 'terminal'
@@ -284,44 +321,7 @@ export const register: Register = (on, options) => {
         </Button>
       </Box>
     )
-    // Aperçu | Espace | Dossiers; narrower, the band under the space, the preview under both.
-    const grow = (space: JSX.Element) => (
-      <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-        {space}
-      </Box>
-    )
-    const withAside = (space: JSX.Element) =>
-      aside?.side ? (
-        <Box flexDirection="row" columnGap={1}>
-          {aside.element}
-          {grow(space)}
-        </Box>
-      ) : (
-        space
-      )
-    const withBand = (inner: JSX.Element) =>
-      !band ? (
-        inner
-      ) : band.side ? (
-        <Box flexDirection="row" columnGap={1}>
-          {grow(inner)}
-          {band.element}
-        </Box>
-      ) : (
-        <Box flexDirection="column">
-          {inner}
-          {band.element}
-        </Box>
-      )
-    const frame = (space: JSX.Element) =>
-      aside && !aside.side ? (
-        <Box flexDirection="column" rowGap={1}>
-          {withBand(space)}
-          {aside.element}
-        </Box>
-      ) : (
-        withBand(withAside(space))
-      )
+    const frame = (space: JSX.Element) => withBand($, e, band, space)
     const chip = (text: string, tone: Tone) =>
       !tty ? (
         <Box backgroundColor={TONES[tone].tint} paddingX="xs">

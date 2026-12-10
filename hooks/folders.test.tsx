@@ -32,12 +32,12 @@ const disk = (): Record<string, Node[]> => ({
   [PINNED]: [['notes.md', 'file', 300]],
 })
 
-// The band is drawn in « Ton espace »: under it at 60 cells, at its right from 80 on the terminal.
+// The band is drawn in « Dashboard »: under it at 60 cells, at its right from 80 on the terminal.
 const BAND = {
   plugin: 'nexus-live',
   component: 'Pane',
   requestId: 'nexus-live',
-  props: { title: 'Ton espace, en direct', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  props: { title: 'Dashboard', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
 } as const
 const wide = (cols: number) => ({ ...BAND, props: { ...BAND.props, bodyColumns: cols } })
 
@@ -124,7 +124,7 @@ const start = ($: Engine) =>
 test('le bandeau liste les dossiers partagés OneDrive, dossiers d’abord, sans fichiers cachés', async ($, on) => {
   const { did } = machine(on)
   await start($)
-  // No pane of its own: « Ton espace » carries it.
+  // No pane of its own: « Dashboard » and the document tabs carry it.
   expect(did.opened).toEqual(['nexus-live'])
 
   for (const surface of ['terminal', 'desktop'] as const) {
@@ -219,7 +219,7 @@ test('/nexus-dossiers ajouter, retirer et nouveau', async ($, on) => {
   await ui.unmount()
 })
 
-test('à droite de « Ton espace » quand il y a la place, dessous sinon', async ($, on) => {
+test('à droite du Dashboard quand il y a la place, dessous sinon', async ($, on) => {
   machine(on)
   await start($)
   for (const [cols, width] of [[120, 32], [79, 79]] as const) {
@@ -241,7 +241,7 @@ test('« Masquer » replie le bandeau pour les sessions suivantes ; /nexus-dossi
   expect(await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeFalsy()
   expect(await ui.find({ type: 'Button', key: 'nexus-dossiers-show' })).toBeTruthy()
 
-  expect((await run($, '')).text).toBe('Dossiers partagés dépliés à droite de « Ton espace ».')
+  expect((await run($, '')).text).toBe('Dossiers partagés dépliés à droite de chaque onglet.')
   expect(store['folders-hidden']).toBe(false)
   expect(await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeTruthy()
   await ui.unmount()

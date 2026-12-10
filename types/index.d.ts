@@ -122,8 +122,11 @@ export type BpmnModel = {
   unplaced: number
 }
 
-/** The file the « Aperçu BPMN » pane shows, its model, or why there is none. */
+/** The file a BPMN tab shows, its model, or why there is none. */
 export type Preview = { path: string | null; name: string; model: BpmnModel | null; error: string | null; mtimeMs: number }
+
+/** One BPMN document's tab: its file, and the first column of the diagram the terminal shows. */
+export type BpmnTab = { file: Preview; pan: number }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -139,13 +142,12 @@ declare module 'claude-code' {
       creating: string | null
       /** The « Ajouter un dossier partagé » help is shown. */
       adding: boolean
-      /** The band is unfolded at the right of « Ton espace ». */
+      /** The band is unfolded at the right of « Dashboard » and of each document's tab. */
       bandShown: boolean
-      preview: Shaped<Preview>
-      /** The preview shows in the left column of « Ton espace ». */
-      previewShown: boolean
-      /** First column of the diagram the terminal shows, when it is wider than the pane. */
-      previewPan: number
+      /** The BPMN documents open, by the id of their tab. */
+      bpmnTabs: Shaped<Record<string, BpmnTab>>
+      /** The last BPMN file opened: what /nexus-apercu alone opens again. */
+      lastBpmn: string | null
       previewMode: 'diagram' | 'steps'
       previewZoom: 'normal' | 'compact'
       /** A .bpmn file Claude just read or wrote, offered above the prompt. */

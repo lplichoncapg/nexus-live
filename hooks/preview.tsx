@@ -1,38 +1,30 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register, RenderInput } from 'claude-code'
 
-import type { Preview } from '../types'
+import type { BpmnTab, Preview } from '../types'
 import { parseBpmn, stepsOf } from './bpmn'
 import { bpmnGrid, sliceRuns } from './bpmn-grid'
 import type { Grid, Run } from './bpmn-grid'
 import { bpmnSvg, LANE_HEX } from './bpmn-svg'
 import { cleanPath, getHome } from './paths'
-import { openSpace, SPACE } from './space'
+import { DOC, DOC_COLUMNS, isDocPane } from './space'
 
-// « Aperçu BPMN »: a .bpmn file drawn in the left column of « Ton espace » (Aperçu | Espace | Dossiers), or
-// under both across the pane when the dock is too narrow; read again whenever it changes; « Agrandir »
-// gives it the whole window. The terminal draws it in cells
-// (bpmn-grid), the desktop as an SVG (bpmn-svg); « Étapes » lists it as text.
+// « Aperçu BPMN »: each .bpmn file open in a tab of its own beside « Dashboard » (the band of shared folders
+// at its right, drawn by register.tsx), read again whenever it changes; « Agrandir » gives the tab the whole
+// window, the person's mark or « Fermer » closes it. The terminal draws the diagram in cells (bpmn-grid), the
+// desktop as an SVG (bpmn-svg); « Étapes » lists it as text.
 type Api = Parameters<Hook<'session.start'>>[0]
 type On = Parameters<Register>[0]
 
-export const PREVIEW = 'nexus-bpmn'
 export const PREVIEW_COMMAND = 'nexus-apercu'
 const POLL_MS = 2_000
 const MAX_BYTES = 4 * 1024 * 1024
 // Cells across a median task, by zoom.
 const ZOOM = { normal: 16, compact: 11 } as const
-// Beside the space while each of the two keeps this many cells; narrower, the preview goes under the space
-// and the band, the pane's whole width.
-const MIN_SIDE = { terminal: 40, other: 32 }
 
-const COLUMN = 'nexus-bpmn-column'
-
-const EMPTY: Preview = { path: null, name: '', model: null, error: null, mtimeMs: 0 }
-const preview = atom({ plugin: 'nexus-live', key: 'preview' } as const, EMPTY, { shape: 'preview-1' })
-// The preview shows in the left column of « Ton espace » (space.ts reads it, by the same key, to size the pane).
-const previewShown = atom({ plugin: 'nexus-live', key: 'previewShown' } as const, false)
-const pan = atom({ plugin: 'nexus-live', key: 'previewPan' } as const, 0)
+/** The tabs open, by pane id: each one's file and the first column the terminal shows of its diagram. */
+const tabs = atom({ plugin: 'nexus-live', key: 'bpmnTabs' } as const, {} as Record<string, BpmnTab>, { shape: 'bpmn-tabs-1' })
+const last = atom({ plugin: 'nexus-live', key: 'lastBpmn' } as const, null as string | null)
 const mode = atom({ plugin: 'nexus-live', key: 'previewMode' } as const, 'diagram' as 'diagram' | 'steps')
 const zoom = atom({ plugin: 'nexus-live', key: 'previewZoom' } as const, 'normal' as 'normal' | 'compact')
 const suggested = atom({ plugin: 'nexus-live', key: 'suggested' } as const, null as string | null)
@@ -50,96 +42,107 @@ const stamp = (ms: number) => {
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`
 
-/** The preview is on screen somewhere: in the column of an open « Ton espace », or over the whole window. */
-async function isVisible($: Api) {
-  const ids = (await $.ui.panes().catch(() => [])).map(p => p.id)
-  return ids.includes(PREVIEW) || (ids.includes(SPACE) && (await read($, previewShown)))
+// FNV-1a over the path, twice with two seeds: a pane id of letters and digits, the same path the same tab.
+const fnv = (s: string, seed: number) => {
+  let h = seed >>> 0
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0
+  return h.toString(36).padStart(7, '0')
 }
+/** The pane id of the tab showing `path` (as resolved on disk). */
+export const docId = (path: string) => `${DOC}${fnv(path, 0x811c9dc5)}${fnv(path, 0x050c5d1f)}`
 
-async function keep($: Api, next: Preview) {
-  await update($, preview, () => next)
-  return next
+async function openIds($: Api) {
+  return new Set((await $.ui.panes().catch(() => [])).map(p => p.id))
 }
 
 /**
- * Reads `path` into the preview, unless it is the one shown and unchanged since (its mtime). A version
- * that no longer reads keeps the last drawing, with the error beside it: a file being saved, a typo.
+ * Reads `path` for its tab, unless the tab shows it unchanged since (its mtime). A version that no longer
+ * reads keeps the last drawing, with the error beside it: a file being saved, a typo. A file without a tab
+ * gets one only once it reads.
  */
-export async function loadPreview($: Api, path: string, force = false): Promise<Preview> {
-  const cur = await read($, preview)
+async function load($: Api, path: string, force = false): Promise<{ id: string; file: Preview }> {
   const stat = await $.fs.stat(path, { resolve: true }).catch(() => null)
   const real = stat?.realPath ?? path
+  const id = docId(real)
+  const tab = (await read($, tabs))[id]
+  const cur = tab?.file
   const name = base(real)
-  const same = cur.path === real
+  const keep = async (file: Preview) => {
+    if (tab || file.model) await update($, tabs, all => ({ ...all, [id]: { file, pan: all[id]?.pan ?? 0 } }))
+    return { id, file }
+  }
   if (!stat || stat.kind !== 'file') {
     const error = stat?.kind === 'dir' ? 'c’est un dossier, pas un fichier' : 'fichier introuvable'
-    return keep($, { path: real, name, model: same ? cur.model : null, error, mtimeMs: same ? cur.mtimeMs : 0 })
+    return keep({ path: real, name, model: cur?.model ?? null, error, mtimeMs: cur?.mtimeMs ?? 0 })
   }
-  if (!force && same && cur.mtimeMs === stat.mtimeMs) return cur
+  if (!force && cur && cur.mtimeMs === stat.mtimeMs) return { id, file: cur }
   if (stat.size > MAX_BYTES) {
     const mo = (stat.size / 1024 ** 2).toFixed(1).replace('.', ',')
-    return keep($, { path: real, name, model: null, error: `fichier trop gros pour l’aperçu (${mo} Mo)`, mtimeMs: stat.mtimeMs })
+    return keep({ path: real, name, model: null, error: `fichier trop gros pour l’aperçu (${mo} Mo)`, mtimeMs: stat.mtimeMs })
   }
   try {
     const model = parseBpmn(await $.fs.read(real), name.replace(/\.(bpmn2?|bpmn20\.xml)$/i, ''))
-    return keep($, { path: real, name, model, error: null, mtimeMs: stat.mtimeMs })
+    return keep({ path: real, name, model, error: null, mtimeMs: stat.mtimeMs })
   } catch (err) {
-    return keep($, { path: real, name, model: same ? cur.model : null, error: message(err), mtimeMs: stat.mtimeMs })
+    return keep({ path: real, name, model: cur?.model ?? null, error: message(err), mtimeMs: stat.mtimeMs })
   }
 }
 
 /**
- * Shows the preview of `raw` (as typed: quotes, `~`, a dropped path) in « Ton espace », scrolled into view
- * (under a long space it would open out of sight); a file that does not read shows nothing, `opened` null
- * and `file.error` saying why.
+ * Opens `raw` (as typed: quotes, `~`, a dropped path) in its tab, or brings its tab back; a file that does
+ * not read opens nothing, `opened` null and `file.error` saying why.
  */
 export async function showPreview($: Api, raw: string) {
-  const path = cleanPath(raw, await getHome($))
-  await update($, pan, () => 0)
-  const file = await loadPreview($, path, true)
+  const { id, file } = await load($, cleanPath(raw, await getHome($)), true)
   if (file.path && file.path === (await read($, suggested))) await update($, suggested, () => null)
-  if (!file.model) return { file, opened: null }
-  await update($, previewShown, () => true)
-  const opened = await openSpace($)
-  // A key not drawn yet is reached as the pane draws it; a surface that scrolls no pane says no.
-  await $.ui.scroll({ in: SPACE, to: { key: COLUMN }, block: 'start' }).catch(() => undefined)
-  return { file, opened }
+  if (!file.model) return { id, file, opened: null }
+  await update($, last, () => file.path)
+  const opened = await $.ui.open({ id, title: file.name, columns: DOC_COLUMNS, focus: true })
+  return { id, file, opened }
 }
 
-/** The preview over the whole window (the desktop's expanded view); Escape gives the column back. */
-async function expandPreview($: Api) {
-  const { name } = await read($, preview)
-  return $.ui.open({ id: PREVIEW, title: `Aperçu · ${name}`, placement: 'full', closeOnEscape: true, focus: true })
+/** Forgets the tab `id`, its pane closed (register.tsx's ui.close hook, or « Fermer » here). */
+export async function forgetTab($: Api, id: string) {
+  if (!isDocPane(id)) return
+  await update($, tabs, all => {
+    const { [id]: _, ...rest } = all
+    return rest
+  })
 }
 
-async function hidePreview($: Api) {
-  await update($, previewShown, () => false)
-  await openSpace($)
+// A close the mod makes itself skips its own ui.close hook: forgotten here.
+async function closeTab($: Api, id: string) {
+  await forgetTab($, id)
+  await $.ui.close({ id })
 }
 
-/** Claude read or wrote `path`: the preview showing it reads it again, or the band above the prompt offers it. */
+/** Claude read or wrote `path`: the tab showing it reads it again, or the band above the prompt offers it. */
 export async function noticeBpmn($: Api, path: string) {
   if (!isBpmn(path)) return
   const stat = await $.fs.stat(path, { resolve: true }).catch(() => null)
   if (!stat || stat.kind !== 'file') return
   const real = stat.realPath ?? path
-  if ((await read($, preview)).path === real && (await isVisible($))) {
-    await loadPreview($, real)
+  const id = docId(real)
+  if ((await read($, tabs))[id] && (await openIds($)).has(id)) {
+    await load($, real)
     return
   }
   await update($, suggested, () => real)
 }
 
 async function poll($: Api) {
-  const { path } = await read($, preview)
-  if (path && (await isVisible($))) await loadPreview($, path)
+  const all = await read($, tabs)
+  const ids = Object.keys(all)
+  if (!ids.length) return
+  const open = await openIds($)
+  for (const id of ids) if (open.has(id) && all[id]!.file.path) await load($, all[id]!.file.path!)
 }
 
-/** For session.start (one per mod, in register.tsx): the command, and the watch on the file shown. */
+/** For session.start (one per mod, in register.tsx): the command, and the watch on the files open. */
 export async function startPreview($: Api) {
   await $.command.register({
     name: PREVIEW_COMMAND,
-    description: 'Aperçu d’un fichier BPMN dans « Ton espace », relu à chaque modification',
+    description: 'Ouvre un fichier BPMN dans un onglet, relu à chaque modification',
     argumentHint: '<fichier.bpmn>',
   })
   $.clock.every(POLL_MS, () => poll($))
@@ -187,76 +190,49 @@ const TONE: Record<string, { color?: string; bold?: true }> = {
 const toneOf = (tone: string) =>
   tone.startsWith('lane:') ? { color: LANE_KEYS[Number(tone.slice(5)) % LANE_KEYS.length] } : (TONE[tone] ?? {})
 
-// One drawing per file version and zoom: a redraw (a scroll, the focus) reuses it.
-let gridMemo: { key: string; grid: Grid } | null = null
-let svgMemo: { key: string; svg: string | null } | null = null
-function gridOf(p: Preview, cells: number) {
-  const key = `${p.path}|${p.mtimeMs}|${cells}`
-  if (gridMemo?.key !== key) gridMemo = { key, grid: bpmnGrid(p.model!, cells) }
-  return gridMemo.grid
+// The drawings of the last few file versions and zooms: a redraw (a scroll, a tab shown again) reuses them.
+const MEMO = 8
+const grids = new Map<string, Grid>()
+const svgs = new Map<string, string | null>()
+function memo<T>(cache: Map<string, T>, key: string, make: () => T) {
+  if (!cache.has(key)) {
+    if (cache.size >= MEMO) cache.delete(cache.keys().next().value!)
+    cache.set(key, make())
+  }
+  return cache.get(key)!
 }
-function svgOf(p: Preview) {
-  const key = `${p.path}|${p.mtimeMs}`
-  if (svgMemo?.key !== key) svgMemo = { key, svg: bpmnSvg(p.model!) }
-  return svgMemo.svg
-}
+const gridOf = (p: Preview, cells: number) => memo(grids, `${p.path}|${p.mtimeMs}|${cells}`, () => bpmnGrid(p.model!, cells))
+const svgOf = (p: Preview) => memo(svgs, `${p.path}|${p.mtimeMs}`, () => bpmnSvg(p.model!))
 
 /**
- * The preview in « Ton espace » `e`: beside the space (`side`, `width` cells taken from the left of the
- * `room` the band leaves) while the two each keep MIN_SIDE, else under the space and the band, `total`
- * cells wide (the pane's body); null while hidden.
+ * The tab `e` (its pane id `e.requestId`), `cols` cells wide: header, drawing and notes. `extra` joins the
+ * controls (register.tsx's way back to a folded band).
  */
-export async function drawPreviewColumn($: Api, e: RenderInput<'Pane'>, room: number, total: number) {
-  if (!(await read($, previewShown)) || !(await read($, preview)).path) return null
-  const { Box } = $.ui.resolve(e)
-  const tty = e.surface === 'terminal'
-  const min = tty ? MIN_SIDE.terminal : MIN_SIDE.other
-  const side = room >= 2 * min + 1
-  // The diagram has the larger share: the space reads in less.
-  const width = side ? Math.max(min, Math.floor((room - 1) * 0.55)) : total
-  const element = (
-    <Box
-      key={COLUMN}
-      flexDirection="column"
-      width={width}
-      flexShrink={0}
-      gap="xs"
-      paddingX={tty ? 1 : 'sm'}
-      paddingY={tty ? 0 : 'sm'}
-      borderStyle="round"
-      borderColor={tty ? 'suggestion' : '#3b82f647'}
-    >
-      {await drawPreview($, e, tty ? width - 4 : width, 'column')}
-    </Box>
-  )
-  return { element, side, width }
-}
-
-/** The preview's header, drawing and notes, `cols` cells wide: in the column, or over the whole window. */
-async function drawPreview($: Api, e: RenderInput<'Pane'>, cols: number, where: 'column' | 'full') {
+export async function drawDocument($: Api, e: RenderInput<'Pane'>, cols: number, extra: JSX.Element | null = null) {
   const el = $.ui.resolve(e)
   const { Box, Text, Button } = el
   const Svg = 'Svg' in el ? el.Svg : null
   const tty = e.surface === 'terminal'
-  const p = await read($, preview)
-  const model = p.model
-  const inColumn = where === 'column'
-  const close = inColumn ? () => hidePreview($) : () => $.ui.close({ id: PREVIEW })
+  const id = e.requestId
+  const full = e.props.placement === 'full'
+  const tab = (await read($, tabs))[id]
+  const p = tab?.file
+  const model = p?.model
   const closeButton = (
-    <Button key={inColumn ? 'nexus-bpmn-hide' : 'nexus-bpmn-close'} plain={tty || undefined} dimColor={tty || undefined} onPress={close}>
-      {inColumn ? 'Fermer l’aperçu' : 'Fermer'}
+    <Button key="nexus-bpmn-close" plain={tty || undefined} dimColor={tty || undefined} onPress={() => closeTab($, id)}>
+      Fermer
     </Button>
   )
 
-  if (!model) {
+  if (!p || !model) {
     return (
-      <Box flexDirection="column" padding={inColumn ? undefined : 'sm'} gap="sm">
+      <Box flexDirection="column" gap="sm">
         <Text weight="bold">Aperçu BPMN</Text>
-        {p.path ? (
-          <Text color="error">{`Aperçu impossible de ${p.name} : ${p.error ?? 'rien à dessiner'}.`}</Text>
-        ) : (
-          <Text dimColor>Aucun fichier. /nexus-apercu chemin/vers/processus.bpmn en ouvre un.</Text>
-        )}
+        <Text color={p ? 'error' : undefined} dimColor={!p || undefined}>
+          {p
+            ? `Aperçu impossible de ${p.name} : ${p.error ?? 'rien à dessiner'}.`
+            : 'Cet aperçu n’est plus ouvert. /nexus-apercu chemin/vers/processus.bpmn en ouvre un.'}
+        </Text>
         {closeButton}
       </Box>
     )
@@ -277,19 +253,22 @@ async function drawPreview($: Api, e: RenderInput<'Pane'>, cols: number, where: 
   const steps = view === 'steps' || (!tty && !svg)
   const grid = !steps && tty ? gridOf(p, ZOOM[z]) : null
   const maxPan = grid ? Math.max(0, grid.width - cols) : 0
-  const from = Math.min(await read($, pan), maxPan)
+  const from = Math.min(tab.pan, maxPan)
   const step = Math.max(8, Math.floor(cols * 0.6))
+  const panBy = (by: number) =>
+    update($, tabs, all => (all[id] ? { ...all, [id]: { ...all[id]!, pan: Math.max(0, Math.min(maxPan, Math.min(all[id]!.pan, maxPan) + by)) } } : all))
   const cite = () => $.prompt.fill({ text: `@"${p.path}" `, mode: 'insert' })
+  const expand = () => $.ui.open({ id, title: p.name, placement: 'full', focus: true })
 
   const controls = (
     <Box flexDirection="row" flexWrap="wrap" columnGap="sm" rowGap="xs" alignItems="center">
       {grid && maxPan > 0 ? (
-        <Button key="nexus-bpmn-left" plain hotkey="<" onPress={() => update($, pan, v => Math.max(0, Math.min(v, maxPan) - step))}>
+        <Button key="nexus-bpmn-left" plain hotkey="<" onPress={() => panBy(-step)}>
           ◀
         </Button>
       ) : null}
       {grid && maxPan > 0 ? (
-        <Button key="nexus-bpmn-right" plain hotkey=">" onPress={() => update($, pan, v => Math.min(maxPan, v + step))}>
+        <Button key="nexus-bpmn-right" plain hotkey=">" onPress={() => panBy(step)}>
           ▶
         </Button>
       ) : null}
@@ -299,26 +278,27 @@ async function drawPreview($: Api, e: RenderInput<'Pane'>, cols: number, where: 
         </Button>
       ) : null}
       {grid ? (
-        <Button key="nexus-bpmn-zoom" plain hotkey="z" onPress={async () => (await update($, pan, () => 0), update($, zoom, v => (v === 'compact' ? 'normal' : 'compact')))}>
+        <Button key="nexus-bpmn-zoom" plain hotkey="z" onPress={async () => (await panBy(-Infinity), update($, zoom, v => (v === 'compact' ? 'normal' : 'compact')))}>
           {z === 'compact' ? 'Plus grand' : 'Plus petit'}
         </Button>
       ) : null}
       <Button key="nexus-bpmn-cite" plain={tty || undefined} hotkey="c" onPress={cite}>
         Citer
       </Button>
-      {inColumn ? (
-        <Button key="nexus-bpmn-expand" plain={tty || undefined} onPress={() => expandPreview($)}>
+      {full ? null : (
+        <Button key="nexus-bpmn-expand" plain={tty || undefined} onPress={expand}>
           Agrandir
         </Button>
-      ) : null}
-      {inColumn || !tty ? closeButton : null}
+      )}
+      {closeButton}
+      {extra}
     </Box>
   )
 
-  const edge = inColumn ? 0 : tty ? 1 : 'md'
+  const edge = tty ? 0 : 'sm'
   const header = (
-    <Box flexDirection="column" gap="xs" paddingX={edge} paddingTop={inColumn || tty ? 0 : 'sm'}>
-      <Text weight="bold" size={inColumn ? undefined : 'heading'} wrap="truncate-end">
+    <Box flexDirection="column" gap="xs" paddingX={edge}>
+      <Text weight="bold" size={tty ? undefined : 'heading'} wrap="truncate-end">
         <Text color="suggestion">◇ </Text>
         {p.name}
       </Text>
@@ -335,10 +315,10 @@ async function drawPreview($: Api, e: RenderInput<'Pane'>, cols: number, where: 
     model.unplaced ? `${plural(model.unplaced, 'élément')} sans position dans le fichier, placé${model.unplaced > 1 ? 's' : ''} à part.` : '',
     model.skipped.length ? `Non dessinés : ${model.skipped.join(', ')}.` : '',
     grid && maxPan > 0 ? `Colonnes ${from + 1} à ${Math.min(grid.width, from + cols)} sur ${grid.width} : < et > déplacent la vue.` : '',
-    `Relu à chaque modification du fichier.${tty && !inColumn ? ' Échap ferme l’aperçu.' : ''}`,
+    `Relu à chaque modification du fichier.${tty && full ? ' Échap revient aux onglets.' : ''}`,
   ].filter(Boolean)
   const footer = (
-    <Box flexDirection="column" paddingX={edge} paddingBottom={inColumn || tty ? 0 : 'sm'}>
+    <Box flexDirection="column" paddingX={edge}>
       {notes.map((n, i) => (
         <Text key={`n:${i}`} dimColor size="caption">{n}</Text>
       ))}
@@ -399,7 +379,7 @@ async function drawPreview($: Api, e: RenderInput<'Pane'>, cols: number, where: 
   }
 
   return (
-    <Box flexDirection="column" gap={tty ? 1 : 'sm'}>
+    <Box key="nexus-bpmn-doc" flexDirection="column" gap={tty ? 1 : 'sm'} paddingY={tty ? 0 : 'sm'}>
       {header}
       {body}
       {footer}
@@ -407,37 +387,34 @@ async function drawPreview($: Api, e: RenderInput<'Pane'>, cols: number, where: 
   )
 }
 
-/** The command, Claude's reads and writes of a .bpmn, the full-window pane. */
+/** A minimized tab on the desktop: the file's name and its process; null when there is nothing to show. */
+export async function glanceDocument($: Api, e: RenderInput<'Pane'>) {
+  const p = (await read($, tabs))[e.requestId]?.file
+  if (!p?.model) return null
+  const { Box, Text } = $.ui.resolve(e)
+  return (
+    <Box flexDirection="column" padding="sm">
+      <Text weight="semibold" wrap="truncate-end">{`◇ ${p.name}`}</Text>
+      <Text dimColor size="footnote" wrap="truncate-end">{p.model.title}</Text>
+    </Box>
+  )
+}
+
+/** The command and Claude's reads and writes of a .bpmn; register.tsx draws the tabs. */
 export function registerPreview(on: On) {
   on('command.run', { command: PREVIEW_COMMAND }, async ($, e) => {
     const arg = (e.args ?? '').trim()
-    const path = arg || (await read($, suggested)) || (await read($, preview)).path
+    const path = arg || (await read($, suggested)) || (await read($, last))
     if (!path) return { text: 'Indique le fichier : /nexus-apercu chemin/vers/processus.bpmn' }
     const { file, opened } = await showPreview($, path)
     if (!opened) return { text: `Pas d’aperçu pour ${file.name} : ${file.error ?? 'rien à dessiner'}.` }
-    return {
-      text: opened.isPlaced ? `Aperçu de ${file.name} ouvert dans « Ton espace ».` : `Aperçu de ${file.name} demandé.`,
-    }
+    return { text: opened.isPlaced ? `Aperçu de ${file.name} ouvert dans son onglet.` : `Aperçu de ${file.name} demandé.` }
   })
 
-  // Claude's own reads and writes of a .bpmn: offered above the prompt, or the preview on screen follows them.
+  // Claude's own reads and writes of a .bpmn: offered above the prompt, or the tab showing it follows them.
   on('tool.call', { tool: ['Read', 'Write', 'Edit'] }, async ($, e, next) => {
     const done = await next(e)
     if (isBpmn(e.file_path)) await noticeBpmn($, e.file_path).catch(() => undefined)
     return done
-  })
-
-  on('ui.render', { component: 'Pane', requestId: PREVIEW }, async ($, e) => {
-    const p = await read($, preview)
-    if (e.props.placement === 'widget' && p.model) {
-      const { Box, Text } = $.ui.resolve(e)
-      return (
-        <Box flexDirection="column" padding="sm">
-          <Text weight="semibold" wrap="truncate-end">{`◇ ${p.name}`}</Text>
-          <Text dimColor size="footnote" wrap="truncate-end">{p.model.title}</Text>
-        </Box>
-      )
-    }
-    return drawPreview($, e, e.props.bodyColumns ?? 80, 'full')
   })
 }

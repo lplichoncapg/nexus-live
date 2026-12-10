@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import { tag } from './folders'
+import { docId } from './preview'
 
 // A fictitious Mac: a process file in the project, and one in a OneDrive shortcut the band lists.
 const HOME = '/Users/test'
@@ -57,14 +58,16 @@ const BARE = REVUE.replace(/<bpmndi:BPMNDiagram[\s\S]*<\/bpmndi:BPMNDiagram>/, '
 type Engine = Parameters<TestBody>[0]
 type On = Parameters<TestBody>[1]
 
-const PANE = (surface: 'terminal' | 'desktop', bodyColumns = 140) =>
+/** A document's tab, drawn `bodyColumns` wide: at 160 the band at its right leaves the diagram 127. */
+const PANE = (surface: 'terminal' | 'desktop', bodyColumns = 160, path = FILE) =>
   ({
     plugin: 'nexus-live',
     component: 'Pane',
-    requestId: 'nexus-bpmn',
+    requestId: docId(path),
     surface,
-    props: { title: 'Aperçu · revue.bpmn', isFocused: true, bodyColumns, placement: 'full', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+    props: { title: 'revue.bpmn', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   }) as const
+const isDoc = (o: Record<string, unknown>) => String(o.id).startsWith('nexus-bpmn-')
 const ABOVE = {
   plugin: 'nexus-live',
   component: 'AbovePrompt',
@@ -76,7 +79,7 @@ const SPACE = {
   component: 'Pane',
   requestId: 'nexus-live',
   surface: 'terminal',
-  props: { title: 'Ton espace, en direct', isFocused: false, bodyColumns: 120, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  props: { title: 'Dashboard', isFocused: false, bodyColumns: 120, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
 } as const
 
 const run = ($: Engine, args: string) =>
@@ -150,72 +153,73 @@ const parentOf = async (ui: { findAll: (q: { type: string }) => Promise<{ props:
 const keyOf = (c: unknown) => (c && typeof c === 'object' ? (c as { props?: { key?: string } }).props?.key : undefined)
 const wide = (cols: number, surface: 'terminal' | 'desktop' = 'terminal') => ({ ...SPACE, surface, props: { ...SPACE.props, bodyColumns: cols } })
 
-test('/nexus-apercu ouvre le fichier dans « Ton espace », qui demande plus de largeur', async ($, on) => {
-  const { did } = machine(on)
+test('/nexus-apercu ouvre chaque fichier dans un onglet à son nom, à côté du Dashboard', async ($, on) => {
+  const OTHER = `${HOME}/Projet/processus/autre.bpmn`
+  const { did } = machine(on, { [FILE]: REVUE, [OTHER]: REVUE })
   await start($)
+  expect(did.opens.find(o => o.id === 'nexus-live')).toMatchObject({ title: 'Dashboard' })
   const answer = await run($, '"~/Projet/processus/revue.bpmn"')
-  expect(answer.text).toBe('Aperçu de revue.bpmn ouvert dans « Ton espace ».')
-  // With the band (unfolded by default), room for the three columns.
-  expect(did.opens.at(-1)).toMatchObject({ id: 'nexus-live', columns: 210 })
-  expect(did.opens.map(o => o.id)).not.toContain('nexus-bpmn')
+  expect(answer.text).toBe('Aperçu de revue.bpmn ouvert dans son onglet.')
+  expect(did.opens.at(-1)).toMatchObject({ id: docId(FILE), title: 'revue.bpmn', columns: 210, focus: true })
+  // A second file, a second tab; the first one again, its own tab.
+  await run($, OTHER)
+  expect(did.opens.at(-1)).toMatchObject({ id: docId(OTHER), title: 'autre.bpmn' })
+  await run($, FILE)
+  expect(did.opens.at(-1)).toMatchObject({ id: docId(FILE) })
+  expect(new Set(did.opens.filter(isDoc).map(o => o.id)).size).toBe(2)
+  expect(docId(FILE)).toMatch(/^nexus-bpmn-[a-z0-9]{14}$/)
 })
 
-test('Aperçu | Espace | Dossiers ; étroit, l’aperçu passe dessous, sur toute la largeur', async ($, on) => {
+test('chaque onglet garde les dossiers partagés à droite, jusqu’à « Masquer »', async ($, on) => {
   machine(on)
   await start($)
   await run($, FILE)
-
-  let ui = await $.ui.mount(wide(200))
-  // The preview leads a row (the space after it), and that row leads the one the band ends.
-  let holder = await parentOf(ui, 'nexus-bpmn-column')
-  expect(holder?.props.flexDirection).toBe('row')
-  expect(keyOf(holder?.children[0])).toBe('nexus-bpmn-column')
-  let outer = await parentOf(ui, 'nexus-dossiers-band')
+  const ui = await $.ui.mount(PANE('terminal', 120))
+  const outer = await parentOf(ui, 'nexus-dossiers-band')
   expect(outer?.props.flexDirection).toBe('row')
   expect(keyOf(outer?.children.at(-1))).toBe('nexus-dossiers-band')
-  // 200 cells: 32 for the band, 91 for the preview (87 inside its border), the rest for the space.
-  expect((await ui.find({ type: 'Box', key: 'nexus-bpmn-column' }))?.props.width).toBe(91)
+  // 120 cells: 32 for the band, 87 for the diagram.
   expect(await texts(ui)).toContain('Colonnes 1 à 87 sur 116 : < et > déplacent la vue.')
-  expect(await ui.find({ type: 'Text', text: 'En attente de la création de l\'espace…' })).toBeTruthy()
+
+  await ui.press({ key: 'nexus-dossiers-hide' })
+  expect(await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeFalsy()
+  expect((await texts(ui)).some(t => t.startsWith('Colonnes '))).toBe(false)
+  // Folded in every tab, the Dashboard too.
+  const space = await $.ui.mount(wide(120))
+  expect(await space.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeFalsy()
+  await space.unmount()
+  await ui.press({ key: 'nexus-dossiers-show' })
+  expect(await ui.find({ type: 'Box', key: 'nexus-dossiers-band' })).toBeTruthy()
   await ui.unmount()
 
-  // 90 cells, a dock at 45% of a 200-cell terminal: Espace | Dossiers, the preview under both, 90 wide.
-  ui = await $.ui.mount(wide(90))
-  holder = await parentOf(ui, 'nexus-bpmn-column')
+  // Narrow, the band goes under the diagram.
+  const narrow = await $.ui.mount(PANE('terminal', 70))
+  const holder = await parentOf(narrow, 'nexus-dossiers-band')
   expect(holder?.props.flexDirection).toBe('column')
-  expect(keyOf(holder?.children.at(-1))).toBe('nexus-bpmn-column')
-  outer = await parentOf(ui, 'nexus-dossiers-band')
-  expect(outer?.props.flexDirection).toBe('row')
-  expect(holder?.children[0]).toMatchObject({ props: { flexDirection: 'row' } })
-  expect((await ui.find({ type: 'Box', key: 'nexus-bpmn-column' }))?.props.width).toBe(90)
-  expect(await texts(ui)).toContain('Colonnes 1 à 86 sur 116 : < et > déplacent la vue.')
-  await ui.unmount()
-
-  // 70 cells: the band under the space, the preview last.
-  ui = await $.ui.mount(wide(70))
-  holder = await parentOf(ui, 'nexus-bpmn-column')
-  expect(keyOf(holder?.children.at(-1))).toBe('nexus-bpmn-column')
-  expect(await texts(ui)).toContain('Colonnes 1 à 66 sur 116 : < et > déplacent la vue.')
-  await ui.unmount()
-
-  // The desktop draws the column's diagram as an SVG.
-  ui = await $.ui.mount(wide(200, 'desktop'))
-  expect(await ui.find({ type: 'Svg' })).toBeTruthy()
-  await ui.unmount()
+  expect(keyOf(holder?.children[0])).toBe('nexus-bpmn-doc')
+  await narrow.unmount()
 })
 
-test('« Agrandir » donne tout l’écran à l’aperçu ; « Fermer l’aperçu » rend la place à l’espace', async ($, on) => {
-  const { did } = machine(on)
+test('« Agrandir » donne tout l’écran à l’onglet ; « Fermer » le referme', async ($, on) => {
+  const { did, open } = machine(on)
   await start($)
   await run($, FILE)
-  const ui = await $.ui.mount(wide(200))
+  const id = docId(FILE)
+  let ui = await $.ui.mount(PANE('terminal'))
   await ui.press({ key: 'nexus-bpmn-expand' })
-  expect(did.opens.at(-1)).toMatchObject({ id: 'nexus-bpmn', title: 'Aperçu · revue.bpmn', placement: 'full', closeOnEscape: true, focus: true })
+  expect(did.opens.at(-1)).toMatchObject({ id, title: 'revue.bpmn', placement: 'full', focus: true })
+  // Escape leaves the whole window for the tabs: it does not close the tab.
+  expect(did.opens.at(-1)?.closeOnEscape).toBe(undefined)
 
-  await ui.press({ key: 'nexus-bpmn-hide' })
-  expect(await ui.find({ type: 'Box', key: 'nexus-bpmn-column' })).toBeFalsy()
-  // Back to the room the band alone asks for.
-  expect(did.opens.at(-1)).toMatchObject({ id: 'nexus-live', columns: 124 })
+  await ui.press({ key: 'nexus-bpmn-close' })
+  expect(open.has(id)).toBe(false)
+  expect(await texts(ui)).toContain('Cet aperçu n’est plus ouvert. /nexus-apercu chemin/vers/processus.bpmn en ouvre un.')
+  await ui.unmount()
+
+  // /nexus-apercu alone opens the last one again.
+  expect((await run($, '')).text).toBe('Aperçu de revue.bpmn ouvert dans son onglet.')
+  ui = await $.ui.mount(PANE('terminal'))
+  expect(await ui.find({ type: 'Box', key: 'nexus-bpmn-doc' })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -231,7 +235,7 @@ test('un fichier introuvable, illisible ou qui n’est pas du BPMN n’ouvre rie
     'Pas d’aperçu pour page.bpmn : ce n’est pas un fichier BPMN 2.0 (pas de <definitions>).',
   )
   expect((await run($, `${HOME}/Projet/coupe.bpmn`)).text).toMatch(/^Pas d’aperçu pour coupe\.bpmn : XML illisible : /)
-  expect(did.opens.map(o => o.id)).not.toContain('nexus-bpmn')
+  expect(did.opens.some(isDoc)).toBe(false)
 })
 
 test('terminal : le schéma en cases, couloirs, flux, passerelle et libellés', async ($, on) => {
@@ -372,30 +376,31 @@ test('un .bpmn lu par Claude est proposé au-dessus du prompt', async ($, on) =>
   await $.tool.call({ tool: 'Read', file_path: FILE })
   band = await $.ui.mount(ABOVE)
   await band.press({ key: 'nexus-bpmn-open' })
-  expect(did.opens.at(-1)).toMatchObject({ id: 'nexus-live', columns: 210 })
+  expect(did.opens.at(-1)).toMatchObject({ id: docId(FILE), title: 'revue.bpmn' })
   expect(await band.find({ type: 'Button', key: 'nexus-bpmn-open' })).toBeFalsy()
   await band.unmount()
 
-  // Shown, the preview follows the file instead of offering it again.
+  // Open, its tab follows the file instead of offering it again.
   await $.tool.call({ tool: 'Read', file_path: FILE })
   band = await $.ui.mount(ABOVE)
   expect(await band.find({ type: 'Button', key: 'nexus-bpmn-open' })).toBeFalsy()
   await band.unmount()
 })
 
-test('dans le bandeau, un .bpmn pressé s’ouvre dans l’espace ; « Citer » le met dans la question', async ($, on) => {
+test('dans le bandeau, un .bpmn pressé s’ouvre dans son onglet ; « Citer » le met dans la question', async ($, on) => {
   const { did } = machine(on)
   await start($)
   const space = await $.ui.mount(wide(200))
-  expect(await space.find({ type: 'Box', key: 'nexus-bpmn-column' })).toBeFalsy()
   await space.press({ key: `f:${tag(SHARED_FILE)}` })
-  expect(did.opens.at(-1)).toMatchObject({ id: 'nexus-live', columns: 210 })
-  expect(did.opens.map(o => o.id)).not.toContain('nexus-bpmn')
+  expect(did.opens.at(-1)).toMatchObject({ id: docId(SHARED_FILE), title: 'revue.bpmn', focus: true })
   expect(did.fills).toEqual([])
-  expect(await space.find({ type: 'Box', key: 'nexus-bpmn-column' })).toBeTruthy()
-  expect(await space.find({ type: 'Text', text: /◇ revue\.bpmn/ })).toBeTruthy()
-
-  await space.press({ key: 'nexus-bpmn-cite' })
-  expect(did.fills).toEqual([`@"${SHARED_FILE}" `])
+  // The Dashboard draws no diagram.
+  expect(await space.find({ type: 'Box', key: 'nexus-bpmn-doc' })).toBeFalsy()
   await space.unmount()
+
+  const ui = await $.ui.mount(PANE('terminal', 160, SHARED_FILE))
+  expect(await ui.find({ type: 'Text', text: /◇ revue\.bpmn/ })).toBeTruthy()
+  await ui.press({ key: 'nexus-bpmn-cite' })
+  expect(did.fills).toEqual([`@"${SHARED_FILE}" `])
+  await ui.unmount()
 })
