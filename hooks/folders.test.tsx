@@ -2,6 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 import { cleanPath, tag } from './folders'
+import { docId } from './preview'
 
 // A fictitious Mac: one OneDrive account holding a shortcut to Julie Martin's « Projet-X », plus the SharePoint libraries.
 const HOME = '/Users/test'
@@ -183,12 +184,13 @@ test('ouvrir un dossier, puis y créer un sous-dossier ; un nom refusé par Shar
   await ui.unmount()
 })
 
-test('un fichier pressé est cité dans la question', async ($, on) => {
+test('un fichier pressé s’ouvre dans son onglet, sans rien citer', async ($, on) => {
   const { did } = machine(on)
   await start($)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: `f:${tag(`${SHARE}/Plan.docx`)}` })
-  expect(did.fills).toEqual([`@"${SHARE}/Plan.docx" `])
+  expect(did.opened.at(-1)).toBe(docId(`${SHARE}/Plan.docx`))
+  expect(did.fills).toEqual([])
   await ui.unmount()
 })
 

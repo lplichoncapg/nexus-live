@@ -3,14 +3,15 @@ import type { Hook, PluginOptions, RenderInput } from 'claude-code'
 
 import type { FolderEntry, FolderRoot, Folders } from '../types'
 import { cleanPath, getHome } from './paths'
-import { isBpmn, showPreview } from './preview'
+import { isBpmn } from './kinds'
+import { showDocument } from './preview'
 import { isDocPane, SPACE } from './space'
 
 export { cleanPath }
 
 // « Dossiers partagés »: the OneDrive / SharePoint folders synced on this computer, as a tree in the right
 // column of each of the mod's tabs (« Dashboard » and one per BPMN document). Adding a share happens on OneDrive's side (a shortcut, then the sync);
-// here the band lists, creates sub-folders, pins local folders and cites a file in the prompt.
+// here the band lists, creates sub-folders, pins local folders and opens a file in its tab (preview.tsx).
 type Api = Parameters<Hook<'session.start'>>[0]
 
 export const FOLDERS = 'nexus-dossiers'
@@ -323,10 +324,9 @@ export async function drawFolders($: Api, e: RenderInput<'Pane'>, total: number)
         ]
       }
       const bpmn = isBpmn(label)
-      // A .bpmn opens its preview (whose « Citer » cites it); any other file is cited in the prompt.
-      const press = bpmn
-        ? () => showPreview($, child).then(({ file }) => (file.model ? undefined : say($, `Pas d’aperçu pour ${label} : ${file.error ?? 'rien à dessiner'}`)))
-        : () => $.prompt.fill({ text: `@"${child}" `, mode: 'insert' })
+      // Every file opens in its tab, whose « Citer » cites it in the prompt.
+      const press = () =>
+        showDocument($, child).then(({ doc, opened }) => (opened ? undefined : say($, `Pas d’aperçu pour ${label} : ${doc.error ?? 'rien à afficher'}`)))
       return [
         <Box key={`r:${tag(child)}`} paddingLeft={pad} flexDirection="row" justifyContent="space-between" columnGap="xs">
           <Box flexGrow={1} flexShrink={1}>
@@ -443,7 +443,7 @@ export async function drawFolders($: Api, e: RenderInput<'Pane'>, total: number)
 
       {roots.length ? (
         <Text dimColor size="footnote">
-          Un fichier pressé est cité dans ta question (@), un .bpmn s'ouvre dans son onglet.
+          Un fichier pressé s'ouvre dans son onglet ; « Citer » l'y cite dans ta question (@).
         </Text>
       ) : null}
     </Box>

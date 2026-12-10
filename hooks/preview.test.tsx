@@ -55,6 +55,8 @@ const REVUE = `<?xml version="1.0" encoding="UTF-8"?>
 // The same process as some tools save it: no DI, the preview lays it out itself.
 const BARE = REVUE.replace(/<bpmndi:BPMNDiagram[\s\S]*<\/bpmndi:BPMNDiagram>/, '')
 
+const toBase64 = (b: Uint8Array) => (b as unknown as { toBase64(): string }).toBase64()
+
 type Engine = Parameters<TestBody>[0]
 type On = Parameters<TestBody>[1]
 
@@ -67,7 +69,7 @@ const PANE = (surface: 'terminal' | 'desktop', bodyColumns = 160, path = FILE) =
     surface,
     props: { title: 'revue.bpmn', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
   }) as const
-const isDoc = (o: Record<string, unknown>) => String(o.id).startsWith('nexus-bpmn-')
+const isDoc = (o: Record<string, unknown>) => String(o.id).startsWith('nexus-doc-')
 const ABOVE = {
   plugin: 'nexus-live',
   component: 'AbovePrompt',
@@ -87,15 +89,15 @@ const run = ($: Engine, args: string) =>
 const start = ($: Engine) => $.session.start({ cwd: `${HOME}/Projet`, surface: 'terminal', isInteractive: true })
 
 /** Stubs the disk and the surface; `write` saves a file anew (a later mtime), as an editor would. */
-function machine(on: On, files: Record<string, string> = { [FILE]: REVUE }) {
-  const disk: Record<string, string> = { [SHARED_FILE]: REVUE, ...files }
+function machine(on: On, files: Record<string, string | Uint8Array> = { [FILE]: REVUE }) {
+  const disk: Record<string, string | Uint8Array> = { [SHARED_FILE]: REVUE, ...files }
   const mtime: Record<string, number> = Object.fromEntries(Object.keys(disk).map(k => [k, 1_000]))
   const dirs: Record<string, [string, 'file' | 'dir'][]> = {
     [CLOUD]: [['OneDrive-Exemple', 'dir']],
     [ACCOUNT]: [['Fichiers de MARTIN, Julie - Projet-X', 'dir']],
     [SHARE]: [['revue.bpmn', 'file']],
   }
-  const did = { opens: [] as Record<string, unknown>[], fills: [] as string[], toasts: [] as string[] }
+  const did = { opens: [] as Record<string, unknown>[], fills: [] as string[], toasts: [] as string[], runs: [] as string[][] }
   const open = new Set<string>()
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -103,7 +105,15 @@ function machine(on: On, files: Record<string, string> = { [FILE]: REVUE }) {
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? HOME : undefined }))
   on('fs.read', (_, e) => {
     if (!(e.path in disk)) throw new Error('ENOENT')
-    return { value: disk[e.path]! }
+    const data = disk[e.path]!
+    if (e.as !== 'bytes') return { value: typeof data === 'string' ? data : new TextDecoder().decode(data) }
+    const all = typeof data === 'string' ? new TextEncoder().encode(data) : data
+    const from = e.offset ?? 0
+    return { value: { base64: toBase64(all.subarray(from, from + (e.length ?? all.length))) } }
+  })
+  on('process.run', (_, e) => {
+    did.runs.push([...e.argv])
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('fs.list', (_, e) => {
     const list = dirs[e.path]
@@ -114,7 +124,9 @@ function machine(on: On, files: Record<string, string> = { [FILE]: REVUE }) {
   on('fs.stat', (_, e) => {
     if (e.path in dirs) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: e.path } }
     if (!(e.path in disk)) throw new Error('ENOENT')
-    return { value: { kind: 'file', size: disk[e.path]!.length, mtimeMs: mtime[e.path]!, isLink: false, realPath: e.path } }
+    const data = disk[e.path]!
+    const size = typeof data === 'string' ? new TextEncoder().encode(data).length : data.length
+    return { value: { kind: 'file', size, mtimeMs: mtime[e.path]!, isLink: false, realPath: e.path } }
   })
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
@@ -136,7 +148,7 @@ function machine(on: On, files: Record<string, string> = { [FILE]: REVUE }) {
     return { isFilled: true }
   })
   on('tool.call', () => ({ result: {} }))
-  const write = (path: string, text: string) => {
+  const write = (path: string, text: string | Uint8Array) => {
     disk[path] = text
     mtime[path] = (mtime[path] ?? 0) + 1_000
   }
@@ -167,7 +179,7 @@ test('/nexus-apercu ouvre chaque fichier dans un onglet à son nom, à côté du
   await run($, FILE)
   expect(did.opens.at(-1)).toMatchObject({ id: docId(FILE) })
   expect(new Set(did.opens.filter(isDoc).map(o => o.id)).size).toBe(2)
-  expect(docId(FILE)).toMatch(/^nexus-bpmn-[a-z0-9]{14}$/)
+  expect(docId(FILE)).toMatch(/^nexus-doc-[a-z0-9]{14}$/)
 })
 
 test('chaque onglet garde les dossiers partagés à droite, jusqu’à « Masquer »', async ($, on) => {
@@ -196,7 +208,7 @@ test('chaque onglet garde les dossiers partagés à droite, jusqu’à « Masque
   const narrow = await $.ui.mount(PANE('terminal', 70))
   const holder = await parentOf(narrow, 'nexus-dossiers-band')
   expect(holder?.props.flexDirection).toBe('column')
-  expect(keyOf(holder?.children[0])).toBe('nexus-bpmn-doc')
+  expect(keyOf(holder?.children[0])).toBe('nexus-doc')
   await narrow.unmount()
 })
 
@@ -206,20 +218,20 @@ test('« Agrandir » donne tout l’écran à l’onglet ; « Fermer » le refer
   await run($, FILE)
   const id = docId(FILE)
   let ui = await $.ui.mount(PANE('terminal'))
-  await ui.press({ key: 'nexus-bpmn-expand' })
+  await ui.press({ key: 'nexus-doc-expand' })
   expect(did.opens.at(-1)).toMatchObject({ id, title: 'revue.bpmn', placement: 'full', focus: true })
   // Escape leaves the whole window for the tabs: it does not close the tab.
   expect(did.opens.at(-1)?.closeOnEscape).toBe(undefined)
 
-  await ui.press({ key: 'nexus-bpmn-close' })
+  await ui.press({ key: 'nexus-doc-close' })
   expect(open.has(id)).toBe(false)
-  expect(await texts(ui)).toContain('Cet aperçu n’est plus ouvert. /nexus-apercu chemin/vers/processus.bpmn en ouvre un.')
+  expect(await texts(ui)).toContain('Cet onglet n’est plus ouvert. /nexus-apercu chemin/vers/fichier en ouvre un.')
   await ui.unmount()
 
   // /nexus-apercu alone opens the last one again.
   expect((await run($, '')).text).toBe('Aperçu de revue.bpmn ouvert dans son onglet.')
   ui = await $.ui.mount(PANE('terminal'))
-  expect(await ui.find({ type: 'Box', key: 'nexus-bpmn-doc' })).toBeTruthy()
+  expect(await ui.find({ type: 'Box', key: 'nexus-doc' })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -229,7 +241,7 @@ test('un fichier introuvable, illisible ou qui n’est pas du BPMN n’ouvre rie
     [`${HOME}/Projet/coupe.bpmn`]: '<bpmn:definitions><bpmn:process',
   })
   await start($)
-  expect((await run($, '')).text).toBe('Indique le fichier : /nexus-apercu chemin/vers/processus.bpmn')
+  expect((await run($, '')).text).toBe('Indique le fichier : /nexus-apercu chemin/vers/fichier')
   expect((await run($, '~/nulle/part.bpmn')).text).toBe('Pas d’aperçu pour part.bpmn : fichier introuvable.')
   expect((await run($, `${HOME}/Projet/page.bpmn`)).text).toBe(
     'Pas d’aperçu pour page.bpmn : ce n’est pas un fichier BPMN 2.0 (pas de <definitions>).',
@@ -246,7 +258,7 @@ test('terminal : le schéma en cases, couloirs, flux, passerelle et libellés', 
   const all = await texts(ui)
   const has = (re: RegExp) => expect(all.some(t => re.test(t)), String(re)).toBe(true)
   has(/^◇ revue\.bpmn$/)
-  has(/^Revue & publication · 2 couloirs · 5 éléments · modifié le /)
+  has(/^Revue & publication · 2 couloirs · 5 éléments · \d+ Ko · modifié le /)
   has(/^ ?Revue & publication/)
   has(/─ Demandeur ─/)
   has(/─ Réviseur ─/)
@@ -285,7 +297,7 @@ test('desktop : le schéma en SVG, sans grille de cases', async ($, on) => {
     expect(new Set(names).size, t[0]).toBe(names.length)
   }
   expect((await texts(ui)).some(t => /\(○\)/.test(t))).toBe(false)
-  await ui.press({ key: 'nexus-bpmn-close' })
+  await ui.press({ key: 'nexus-doc-close' })
   await ui.unmount()
 })
 
@@ -395,12 +407,84 @@ test('dans le bandeau, un .bpmn pressé s’ouvre dans son onglet ; « Citer » 
   expect(did.opens.at(-1)).toMatchObject({ id: docId(SHARED_FILE), title: 'revue.bpmn', focus: true })
   expect(did.fills).toEqual([])
   // The Dashboard draws no diagram.
-  expect(await space.find({ type: 'Box', key: 'nexus-bpmn-doc' })).toBeFalsy()
+  expect(await space.find({ type: 'Box', key: 'nexus-doc' })).toBeFalsy()
   await space.unmount()
 
   const ui = await $.ui.mount(PANE('terminal', 160, SHARED_FILE))
   expect(await ui.find({ type: 'Text', text: /◇ revue\.bpmn/ })).toBeTruthy()
-  await ui.press({ key: 'nexus-bpmn-cite' })
+  await ui.press({ key: 'nexus-doc-cite' })
   expect(did.fills).toEqual([`@"${SHARED_FILE}" `])
+  await ui.unmount()
+})
+
+const latin1 = (s: string) => Uint8Array.from([...s].map(c => c.charCodeAt(0)))
+const hasText = async (ui: Parameters<typeof texts>[0], re: RegExp) => (await texts(ui)).some(t => re.test(t))
+
+test('Markdown, texte et code s’ouvrent dans leur onglet, tels quels', async ($, on) => {
+  const NOTES = `${HOME}/Projet/notes.md`
+  const CSV = `${HOME}/Projet/pièces.csv`
+  const README = `${HOME}/Projet/LISEZMOI`
+  // Excel's « CSV (séparateur : point-virgule) » in France: Windows-1252, CRLF.
+  machine(on, { [NOTES]: '# Revue\n\n- point **un**\n', [CSV]: latin1('Pièce;Quantité\r\nVis;12\r\n'), [README]: 'Lire d’abord.\n' })
+  await start($)
+  expect((await run($, NOTES)).text).toBe('Aperçu de notes.md ouvert dans son onglet.')
+  let ui = await $.ui.mount(PANE('terminal', 160, NOTES))
+  expect((await ui.find({ type: 'Markdown' }))?.props.text).toBe('# Revue\n\n- point **un**\n')
+  expect(await hasText(ui, /^Markdown · 3 lignes · \d+ o · modifié le /)).toBe(true)
+  await ui.unmount()
+
+  await run($, CSV)
+  ui = await $.ui.mount(PANE('terminal', 160, CSV))
+  const code = await ui.find({ type: 'Code' })
+  expect(code?.props.source).toBe('Pièce;Quantité\nVis;12\n')
+  expect(code?.props.path).toBe('pièces.csv')
+  expect(await hasText(ui, /^Tableau CSV · 2 lignes/)).toBe(true)
+  await ui.unmount()
+
+  // No extension: read, and text.
+  await run($, README)
+  ui = await $.ui.mount(PANE('desktop', 160, README))
+  expect((await ui.find({ type: 'Code' }))?.props.source).toBe('Lire d’abord.\n')
+  expect(await hasText(ui, /^Texte · 1 ligne/)).toBe(true)
+  await ui.unmount()
+})
+
+test('Word, PDF, binaire : une fiche, « Ouvrir » dans son application, « Citer » dans la question', async ($, on) => {
+  const PLAN = `${SHARE}/Plan.docx`
+  const BIN = `${HOME}/Projet/mesures.bin`
+  const { did } = machine(on, { [PLAN]: Uint8Array.from([0x50, 0x4b, 3, 4, 0, 0, 1, 2]), [BIN]: Uint8Array.from([1, 0, 2, 0, 3]) })
+  await start($)
+  expect((await run($, PLAN)).text).toBe('Aperçu de Plan.docx ouvert dans son onglet.')
+  let ui = await $.ui.mount(PANE('terminal', 160, PLAN))
+  expect(await ui.find({ type: 'Text', text: /▣ Plan\.docx/ })).toBeTruthy()
+  expect(await hasText(ui, /^Document Word · 8 o · modifié le /)).toBe(true)
+  expect(await texts(ui)).toContain(`Dossier : ${SHARE}`)
+  await ui.press({ key: 'nexus-doc-open' })
+  expect(did.runs.at(-1)).toEqual(['open', PLAN])
+  await ui.press({ key: 'nexus-doc-cite' })
+  expect(did.fills).toEqual([`@"${PLAN}" `])
+  await ui.unmount()
+
+  // A name nothing knows: read, and bytes.
+  await run($, BIN)
+  ui = await $.ui.mount(PANE('terminal', 160, BIN))
+  expect(await hasText(ui, /^Fichier \.bin · 5 o/)).toBe(true)
+  expect(await ui.find({ type: 'Code' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('une image PNG s’affiche à la largeur de l’onglet', async ($, on) => {
+  const LOGO = `${HOME}/Projet/logo.png`
+  // 800 × 400 pixels, as its IHDR says.
+  const png = new Uint8Array(64)
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 3, 0x20, 0, 0, 1, 0x90])
+  machine(on, { [LOGO]: png })
+  await start($)
+  await run($, LOGO)
+  const ui = await $.ui.mount(PANE('desktop', 160, LOGO))
+  const img = await ui.find({ type: 'Image' })
+  expect(img?.props.source).toEqual({ png: toBase64(png) })
+  expect(img?.props.rows).toBe(Math.round(Number(img?.props.columns) / 4))
+  expect(await hasText(ui, /^Image PNG · 800 × 400 px · 64 o/)).toBe(true)
   await ui.unmount()
 })

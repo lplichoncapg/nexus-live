@@ -4,7 +4,7 @@ Mod Claude Code : l'onglet « Dashboard » affiche un espace de mission PLM Nexu
 
 Le bloc « Fichiers partagés » liste les fichiers du dossier `<espace>/fichiers/` (par exemple le planning Excel), avec leur date de mise à jour.
 
-L'onglet s'ouvre au démarrage de la session. « Masquer » le ferme ; « Afficher l'espace Nexus », au-dessus de la zone de saisie, le rouvre, comme la commande `/nexus-live`. Chaque fichier BPMN ouvert a son propre onglet à côté (voir « Aperçu BPMN »).
+L'onglet s'ouvre au démarrage de la session. « Masquer » le ferme ; « Afficher l'espace Nexus », au-dessus de la zone de saisie, le rouvre, comme la commande `/nexus-live`. Chaque fichier ouvert a son propre onglet à côté (voir « Aperçu des fichiers »).
 
 ## Installer
 
@@ -42,7 +42,7 @@ Le bandeau « Dossiers partagés » est la colonne de droite de chaque onglet du
 
 - Sur macOS, il trouve les raccourcis vers les dossiers partagés (« Fichiers de <propriétaire> - <dossier> », ouverts d'office) et les bibliothèques SharePoint, dans `~/Library/CloudStorage`. Sous Windows, il montre le dossier OneDrive professionnel (`%OneDriveCommercial%`).
 - Presser un dossier l'ouvre ou le ferme et le sélectionne ; « + Dossier » y crée un dossier (les caractères que SharePoint refuse sont refusés), « Finder » l'ouvre.
-- Presser un fichier le cite dans la question (`@"chemin"`) ; un fichier `.bpmn` s'ouvre dans son propre onglet (voir plus bas).
+- Presser un fichier l'ouvre dans son propre onglet (voir plus bas) ; « Citer » l'y cite dans la question (`@"chemin"`).
 - « + Partagé » explique comment ajouter un dossier partagé (un raccourci depuis OneDrive sur le Web : le mod ne peut pas partager lui-même) et permet d'épingler n'importe quel dossier du poste.
 
 Les mêmes actions en commande :
@@ -56,9 +56,19 @@ Les mêmes actions en commande :
 
 Option « Adresse de OneDrive sur le Web » (`oneDriveUrl`) : le lien « Ouvrir OneDrive », par exemple `https://<organisation>-my.sharepoint.com`.
 
-## Aperçu BPMN
+## Aperçu des fichiers
 
-Chaque fichier BPMN 2.0 (`.bpmn`) ouvert s'affiche en schéma dans son propre onglet, à côté de « Dashboard », avec les dossiers partagés à droite. Dans le terminal, il est dessiné en caractères (couloirs, tâches, passerelles, flux et libellés) ; dans Claude Code Desktop, en image, aux couleurs de PLM Nexus, avec le détail de chaque élément au survol. Le mod lit la mise en page enregistrée dans le fichier (DI, comme l'écrivent bpmn.io, Camunda Modeler ou Signavio) ; un fichier qui n'en a pas est disposé automatiquement. L'aperçu se relit à chaque modification du fichier, y compris quand Claude l'édite, et une version qui ne se lit pas laisse la précédente affichée avec l'erreur. Rien n'est jamais écrit.
+Chaque fichier ouvert s'affiche dans son propre onglet, à côté de « Dashboard », avec les dossiers partagés à droite. Ce que l'onglet montre dépend du fichier :
+
+| Fichier | Dans l'onglet |
+| --- | --- |
+| `.bpmn` | le processus en schéma (voir plus bas) |
+| Markdown (`.md`) | le texte mis en forme, comme une réponse de Claude |
+| Texte et code (`.txt`, `.csv`, `.json`, `.xml`, `.yaml`, `.py`, `.step`…) | le texte, coloré et numéroté ; un CSV enregistré par Excel (Windows-1252) se lit aussi |
+| Image PNG | l'image, à la largeur de l'onglet, dans Claude Code Desktop et dans les terminaux qui affichent les images (Kitty, Ghostty, iTerm2 en plein écran) |
+| Word, Excel, PowerPoint, PDF, Visio, CAO, archives… | une fiche : type, taille, date, dossier |
+
+Un fichier inconnu est lu : il s'affiche comme du texte s'il en est, en fiche sinon. D'un long fichier texte, l'onglet montre le début (40 000 caractères). Dans chaque onglet, « Ouvrir » montre le fichier dans son application (Word, Excel, Aperçu…), « Citer » le cite dans la question. L'onglet se relit à chaque modification du fichier, y compris quand Claude l'édite, et une version qui ne se lit pas laisse la précédente affichée avec l'erreur. Rien n'est jamais écrit.
 
 Pour l'ouvrir :
 
@@ -66,18 +76,21 @@ Pour l'ouvrir :
 - `/nexus-apercu <chemin>`, ou `/nexus-apercu` seul pour rouvrir le dernier ;
 - « Voir l'aperçu BPMN », proposé au-dessus de la zone de saisie quand Claude vient de lire ou d'écrire un `.bpmn`.
 
-Un même fichier rouvert retrouve son onglet. On passe d'un onglet à l'autre en le choisissant dans la barre d'onglets ; « Fermer » ou ctrl+x x le referment. Les onglets se rangent à droite de la conversation, et Claude Code leur laisse au plus 45 % de la largeur du terminal, même redimensionnés à la main. Le schéma garde toute sa taille : < et > le font défiler de gauche à droite. Pour le voir en entier, « Agrandir » donne tout l'écran à l'onglet ; Échap revient aux onglets.
+Un même fichier rouvert retrouve son onglet. On passe d'un onglet à l'autre en le choisissant dans la barre d'onglets ; « Fermer » ou ctrl+x x le referment. Les onglets se rangent à droite de la conversation, et Claude Code leur laisse au plus 45 % de la largeur du terminal, même redimensionnés à la main. Pour voir un fichier en entier, « Agrandir » donne tout l'écran à l'onglet ; Échap revient aux onglets. Les flèches font défiler l'onglet de haut en bas.
 
-Dans l'aperçu (touches du terminal) :
+### Processus BPMN
+
+Un fichier BPMN 2.0 s'affiche en schéma. Dans le terminal, il est dessiné en caractères (couloirs, tâches, passerelles, flux et libellés) ; dans Claude Code Desktop, en image, aux couleurs de PLM Nexus, avec le détail de chaque élément au survol. Le mod lit la mise en page enregistrée dans le fichier (DI, comme l'écrivent bpmn.io, Camunda Modeler ou Signavio) ; un fichier qui n'en a pas est disposé automatiquement. Le schéma garde toute sa taille : < et > le font défiler de gauche à droite. Là où l'image ne peut pas s'afficher, l'onglet montre les étapes.
+
+Touches du terminal, dans un onglet :
 
 ```
-e      Étapes / Schéma : le processus en texte, couloir par couloir, avec où mène chaque flux
-z      Plus petit / Plus grand
-< >    déplace la vue quand le schéma est plus large que la colonne
-c      cite le fichier dans la question
+o      Ouvrir : le fichier dans son application
+c      Citer : le fichier dans la question
+e      Étapes / Schéma (BPMN) : le processus en texte, couloir par couloir, avec où mène chaque flux
+z      Plus petit / Plus grand (BPMN)
+< >    déplace la vue quand le schéma est plus large que la colonne (BPMN)
 ```
-
-Les flèches font défiler le panneau de haut en bas. Là où l'image ne peut pas s'afficher, l'aperçu montre les étapes.
 
 `examples/processus/demande-de-modification.bpmn` est un processus fictif (demande de modification ECR → ECO, 3 couloirs) pour essayer le bandeau et l'aperçu sur un dossier partagé.
 

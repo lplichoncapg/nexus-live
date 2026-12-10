@@ -122,11 +122,30 @@ export type BpmnModel = {
   unplaced: number
 }
 
-/** The file a BPMN tab shows, its model, or why there is none. */
-export type Preview = { path: string | null; name: string; model: BpmnModel | null; error: string | null; mtimeMs: number }
+/** What a file's tab shows: a BPMN diagram, markdown, text or code, a PNG picture, or a card (Office, PDF…). */
+export type DocKind = 'bpmn' | 'markdown' | 'text' | 'image' | 'file'
 
-/** One BPMN document's tab: its file, and the first column of the diagram the terminal shows. */
-export type BpmnTab = { file: Preview; pan: number }
+/** One file's tab: what it last read of the file, and the first column of a diagram the terminal shows. */
+export type DocTab = {
+  kind: DocKind
+  /** The file as resolved on disk. */
+  path: string
+  name: string
+  /** What kind of file it is, in words: « Classeur Excel », « Markdown »… */
+  label: string
+  size: number
+  mtimeMs: number
+  /** Why the last read failed; the tab keeps what it showed before. */
+  error: string | null
+  /** bpmn: the process read. */
+  model: BpmnModel | null
+  /** markdown, text: the start of the file (`isCut`: it goes on). */
+  text: string | null
+  isCut: boolean
+  /** image: the PNG's size in pixels (its bytes are read as it is drawn). */
+  image: { width: number; height: number } | null
+  pan: number
+}
 
 declare module 'claude-code' {
   interface PluginState {
@@ -144,10 +163,10 @@ declare module 'claude-code' {
       adding: boolean
       /** The band is unfolded at the right of « Dashboard » and of each document's tab. */
       bandShown: boolean
-      /** The BPMN documents open, by the id of their tab. */
-      bpmnTabs: Shaped<Record<string, BpmnTab>>
-      /** The last BPMN file opened: what /nexus-apercu alone opens again. */
-      lastBpmn: string | null
+      /** The files open in a tab, by the id of their tab. */
+      docTabs: Shaped<Record<string, DocTab>>
+      /** The last file opened in a tab: what /nexus-apercu alone opens again. */
+      lastDoc: string | null
       previewMode: 'diagram' | 'steps'
       previewZoom: 'normal' | 'compact'
       /** A .bpmn file Claude just read or wrote, offered above the prompt. */

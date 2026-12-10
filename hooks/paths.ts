@@ -17,3 +17,19 @@ let home: string | undefined
 export async function getHome($: Api) {
   return (home ??= ((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/\\/g, '/'))
 }
+
+/**
+ * Opens `path`, a file or a folder, in the app the system gives it (Finder, Word, Excel…); false when nothing
+ * could start it (a cloud session, no such program).
+ */
+export async function openInApp($: Api, path: string) {
+  if (/^[a-z]:\//i.test(path)) {
+    // Windows: explorer opens a file in its app, a folder in a window; it answers 1 even when it did.
+    return (await $.process.run(['explorer.exe', path.replace(/\//g, '\\')]).catch(() => null)) !== null
+  }
+  for (const opener of ['open', 'xdg-open']) {
+    const ran = await $.process.run([opener, path]).catch(() => null)
+    if (ran) return ran.exitCode === 0
+  }
+  return false
+}

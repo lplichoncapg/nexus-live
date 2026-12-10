@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Hook } from 'claude-code'
 
 // The mod's tabs in the dock: « Dashboard », the pane register.tsx draws (the space, with the « Dossiers
-// partagés » band of folders.tsx at its right), and one tab per BPMN document open (preview.tsx), the band
+// partagés » band of folders.tsx at its right), and one tab per file open (preview.tsx), the band
 // at its right too. Opened from all three, so it lives here: a file each of them imports, and that imports
 // none of them.
 type Api = Parameters<Hook<'session.start'>>[0]
@@ -10,7 +10,7 @@ type Api = Parameters<Hook<'session.start'>>[0]
 export const SPACE = 'nexus-live'
 export const SPACE_TITLE = 'Dashboard'
 /** A document's tab: this, then a hash of its path. */
-export const DOC = 'nexus-bpmn-'
+export const DOC = 'nexus-doc-'
 export const isDocPane = (id: string) => id.startsWith(DOC)
 
 // The scan reads each file's own atoms: these are the states register.tsx and folders.tsx declare by the

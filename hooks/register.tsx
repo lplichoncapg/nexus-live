@@ -256,7 +256,7 @@ export const register: Register = (on, options) => {
   registerPreview(on)
 
   // A BPMN document's tab: the diagram, with the « Dossiers partagés » band at its right as on « Dashboard ».
-  on('ui.render', { component: 'Pane', requestId: /^nexus-bpmn-/ }, async ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: /^nexus-doc-/ }, async ($, e) => {
     if (e.props.placement === 'widget') {
       const glance = await glanceDocument($, e)
       if (glance) return glance
