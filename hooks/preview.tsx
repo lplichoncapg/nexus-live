@@ -9,8 +9,9 @@ import { bpmnSvg, LANE_HEX } from './bpmn-svg'
 import { cleanPath, getHome } from './paths'
 import { openSpace, SPACE } from './space'
 
-// « Aperçu BPMN »: a .bpmn file drawn in the left column of « Ton espace » (Aperçu | Espace | Dossiers),
-// read again whenever it changes; « Agrandir » gives it the whole window. The terminal draws it in cells
+// « Aperçu BPMN »: a .bpmn file drawn in the left column of « Ton espace » (Aperçu | Espace | Dossiers), or
+// under both across the pane when the dock is too narrow; read again whenever it changes; « Agrandir »
+// gives it the whole window. The terminal draws it in cells
 // (bpmn-grid), the desktop as an SVG (bpmn-svg); « Étapes » lists it as text.
 type Api = Parameters<Hook<'session.start'>>[0]
 type On = Parameters<Register>[0]
@@ -21,8 +22,11 @@ const POLL_MS = 2_000
 const MAX_BYTES = 4 * 1024 * 1024
 // Cells across a median task, by zoom.
 const ZOOM = { normal: 16, compact: 11 } as const
-// Beside the space while each of the two keeps this many cells; narrower, the preview goes above it.
+// Beside the space while each of the two keeps this many cells; narrower, the preview goes under the space
+// and the band, the pane's whole width.
 const MIN_SIDE = { terminal: 40, other: 32 }
+
+const COLUMN = 'nexus-bpmn-column'
 
 const EMPTY: Preview = { path: null, name: '', model: null, error: null, mtimeMs: 0 }
 const preview = atom({ plugin: 'nexus-live', key: 'preview' } as const, EMPTY, { shape: 'preview-1' })
@@ -85,8 +89,9 @@ export async function loadPreview($: Api, path: string, force = false): Promise<
 }
 
 /**
- * Shows the preview of `raw` (as typed: quotes, `~`, a dropped path) in the left column of « Ton espace »;
- * a file that does not read shows nothing, `opened` null and `file.error` saying why.
+ * Shows the preview of `raw` (as typed: quotes, `~`, a dropped path) in « Ton espace », scrolled into view
+ * (under a long space it would open out of sight); a file that does not read shows nothing, `opened` null
+ * and `file.error` saying why.
  */
 export async function showPreview($: Api, raw: string) {
   const path = cleanPath(raw, await getHome($))
@@ -95,7 +100,10 @@ export async function showPreview($: Api, raw: string) {
   if (file.path && file.path === (await read($, suggested))) await update($, suggested, () => null)
   if (!file.model) return { file, opened: null }
   await update($, previewShown, () => true)
-  return { file, opened: await openSpace($) }
+  const opened = await openSpace($)
+  // A key not drawn yet is reached as the pane draws it; a surface that scrolls no pane says no.
+  await $.ui.scroll({ in: SPACE, to: { key: COLUMN }, block: 'start' }).catch(() => undefined)
+  return { file, opened }
 }
 
 /** The preview over the whole window (the desktop's expanded view); Escape gives the column back. */
@@ -131,7 +139,7 @@ async function poll($: Api) {
 export async function startPreview($: Api) {
   await $.command.register({
     name: PREVIEW_COMMAND,
-    description: 'Aperçu d’un fichier BPMN à gauche de « Ton espace », relu à chaque modification',
+    description: 'Aperçu d’un fichier BPMN dans « Ton espace », relu à chaque modification',
     argumentHint: '<fichier.bpmn>',
   })
   $.clock.every(POLL_MS, () => poll($))
@@ -194,20 +202,21 @@ function svgOf(p: Preview) {
 }
 
 /**
- * The left column of « Ton espace » `e`, out of `total` cells: beside the space (`side`, `width` cells
- * taken from the left) or above it when the two would not each keep MIN_SIDE; null while hidden.
+ * The preview in « Ton espace » `e`: beside the space (`side`, `width` cells taken from the left of the
+ * `room` the band leaves) while the two each keep MIN_SIDE, else under the space and the band, `total`
+ * cells wide (the pane's body); null while hidden.
  */
-export async function drawPreviewColumn($: Api, e: RenderInput<'Pane'>, total: number) {
+export async function drawPreviewColumn($: Api, e: RenderInput<'Pane'>, room: number, total: number) {
   if (!(await read($, previewShown)) || !(await read($, preview)).path) return null
   const { Box } = $.ui.resolve(e)
   const tty = e.surface === 'terminal'
   const min = tty ? MIN_SIDE.terminal : MIN_SIDE.other
-  const side = total >= 2 * min + 1
+  const side = room >= 2 * min + 1
   // The diagram has the larger share: the space reads in less.
-  const width = side ? Math.max(min, Math.floor((total - 1) * 0.55)) : total
+  const width = side ? Math.max(min, Math.floor((room - 1) * 0.55)) : total
   const element = (
     <Box
-      key="nexus-bpmn-column"
+      key={COLUMN}
       flexDirection="column"
       width={width}
       flexShrink={0}
@@ -407,7 +416,7 @@ export function registerPreview(on: On) {
     const { file, opened } = await showPreview($, path)
     if (!opened) return { text: `Pas d’aperçu pour ${file.name} : ${file.error ?? 'rien à dessiner'}.` }
     return {
-      text: opened.isPlaced ? `Aperçu de ${file.name} ouvert à gauche de « Ton espace ».` : `Aperçu de ${file.name} demandé.`,
+      text: opened.isPlaced ? `Aperçu de ${file.name} ouvert dans « Ton espace ».` : `Aperçu de ${file.name} demandé.`,
     }
   })
 

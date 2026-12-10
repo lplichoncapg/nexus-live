@@ -42,7 +42,7 @@ Le bandeau « Dossiers partagés » est la colonne de droite du panneau « Ton e
 
 - Sur macOS, il trouve les raccourcis vers les dossiers partagés (« Fichiers de <propriétaire> - <dossier> », ouverts d'office) et les bibliothèques SharePoint, dans `~/Library/CloudStorage`. Sous Windows, il montre le dossier OneDrive professionnel (`%OneDriveCommercial%`).
 - Presser un dossier l'ouvre ou le ferme et le sélectionne ; « + Dossier » y crée un dossier (les caractères que SharePoint refuse sont refusés), « Finder » l'ouvre.
-- Presser un fichier le cite dans la question (`@"chemin"`) ; un fichier `.bpmn` s'ouvre en aperçu à gauche de l'espace (voir plus bas).
+- Presser un fichier le cite dans la question (`@"chemin"`) ; un fichier `.bpmn` s'ouvre en aperçu dans « Ton espace » (voir plus bas).
 - « + Partagé » explique comment ajouter un dossier partagé (un raccourci depuis OneDrive sur le Web : le mod ne peut pas partager lui-même) et permet d'épingler n'importe quel dossier du poste.
 
 Les mêmes actions en commande :
@@ -58,7 +58,7 @@ Option « Adresse de OneDrive sur le Web » (`oneDriveUrl`) : le lien « Ouvrir 
 
 ## Aperçu BPMN
 
-Un fichier BPMN 2.0 (`.bpmn`) s'affiche en schéma dans la colonne de gauche de « Ton espace » : **Aperçu | Espace | Dossiers partagés**. Dans le terminal, il est dessiné en caractères (couloirs, tâches, passerelles, flux et libellés) ; dans Claude Code Desktop, en image, aux couleurs de PLM Nexus, avec le détail de chaque élément au survol. Le mod lit la mise en page enregistrée dans le fichier (DI, comme l'écrivent bpmn.io, Camunda Modeler ou Signavio) ; un fichier qui n'en a pas est disposé automatiquement. L'aperçu se relit à chaque modification du fichier, y compris quand Claude l'édite, et une version qui ne se lit pas laisse la précédente affichée avec l'erreur. Rien n'est jamais écrit.
+Un fichier BPMN 2.0 (`.bpmn`) s'affiche en schéma dans « Ton espace » : dans la colonne de gauche quand la place le permet (**Aperçu | Espace | Dossiers partagés**), sinon en bas du panneau, sur toute sa largeur. Dans le terminal, il est dessiné en caractères (couloirs, tâches, passerelles, flux et libellés) ; dans Claude Code Desktop, en image, aux couleurs de PLM Nexus, avec le détail de chaque élément au survol. Le mod lit la mise en page enregistrée dans le fichier (DI, comme l'écrivent bpmn.io, Camunda Modeler ou Signavio) ; un fichier qui n'en a pas est disposé automatiquement. L'aperçu se relit à chaque modification du fichier, y compris quand Claude l'édite, et une version qui ne se lit pas laisse la précédente affichée avec l'erreur. Rien n'est jamais écrit.
 
 Pour l'ouvrir :
 
@@ -66,7 +66,7 @@ Pour l'ouvrir :
 - `/nexus-apercu <chemin>`, ou `/nexus-apercu` seul pour rouvrir le dernier ;
 - « Voir l'aperçu BPMN », proposé au-dessus de la zone de saisie quand Claude vient de lire ou d'écrire un `.bpmn`.
 
-À l'ouverture, le panneau demande plus de largeur. Les panneaux du mod se rangent à droite de la conversation, et le terminal leur laisse au plus 45 % de sa largeur. Quand la place manque pour trois colonnes, l'aperçu passe au-dessus de l'espace (le bandeau reste à droite, ou passe dessous s'il manque aussi de place). Le schéma garde toute sa taille : < et > le font défiler de gauche à droite. Pour le voir en entier, « Agrandir » donne tout l'écran à l'aperçu ; Échap revient au panneau. « Fermer l'aperçu » rend la colonne à l'espace.
+À l'ouverture, le panneau demande plus de largeur. Les panneaux du mod se rangent à droite de la conversation, et Claude Code leur laisse au plus 45 % de la largeur du terminal, même redimensionnés à la main. Quand la place manque pour trois colonnes (c'est le cas sur un terminal d'environ 200 caractères), l'aperçu s'ouvre en bas du panneau, sur toute sa largeur, sous l'espace et les dossiers, et le panneau défile jusqu'à lui. Le schéma garde toute sa taille : < et > le font défiler de gauche à droite. Pour le voir en entier, « Agrandir » donne tout l'écran à l'aperçu ; Échap revient au panneau. « Fermer l'aperçu » le retire du panneau.
 
 Dans l'aperçu (touches du terminal) :
 

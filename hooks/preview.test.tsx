@@ -150,17 +150,17 @@ const parentOf = async (ui: { findAll: (q: { type: string }) => Promise<{ props:
 const keyOf = (c: unknown) => (c && typeof c === 'object' ? (c as { props?: { key?: string } }).props?.key : undefined)
 const wide = (cols: number, surface: 'terminal' | 'desktop' = 'terminal') => ({ ...SPACE, surface, props: { ...SPACE.props, bodyColumns: cols } })
 
-test('/nexus-apercu ouvre le fichier à gauche de « Ton espace », qui demande plus de largeur', async ($, on) => {
+test('/nexus-apercu ouvre le fichier dans « Ton espace », qui demande plus de largeur', async ($, on) => {
   const { did } = machine(on)
   await start($)
   const answer = await run($, '"~/Projet/processus/revue.bpmn"')
-  expect(answer.text).toBe('Aperçu de revue.bpmn ouvert à gauche de « Ton espace ».')
+  expect(answer.text).toBe('Aperçu de revue.bpmn ouvert dans « Ton espace ».')
   // With the band (unfolded by default), room for the three columns.
   expect(did.opens.at(-1)).toMatchObject({ id: 'nexus-live', columns: 210 })
   expect(did.opens.map(o => o.id)).not.toContain('nexus-bpmn')
 })
 
-test('Aperçu | Espace | Dossiers ; étroit, l’aperçu passe au-dessus de l’espace', async ($, on) => {
+test('Aperçu | Espace | Dossiers ; étroit, l’aperçu passe dessous, sur toute la largeur', async ($, on) => {
   machine(on)
   await start($)
   await run($, FILE)
@@ -170,7 +170,7 @@ test('Aperçu | Espace | Dossiers ; étroit, l’aperçu passe au-dessus de l’
   let holder = await parentOf(ui, 'nexus-bpmn-column')
   expect(holder?.props.flexDirection).toBe('row')
   expect(keyOf(holder?.children[0])).toBe('nexus-bpmn-column')
-  const outer = await parentOf(ui, 'nexus-dossiers-band')
+  let outer = await parentOf(ui, 'nexus-dossiers-band')
   expect(outer?.props.flexDirection).toBe('row')
   expect(keyOf(outer?.children.at(-1))).toBe('nexus-dossiers-band')
   // 200 cells: 32 for the band, 91 for the preview (87 inside its border), the rest for the space.
@@ -179,11 +179,22 @@ test('Aperçu | Espace | Dossiers ; étroit, l’aperçu passe au-dessus de l’
   expect(await ui.find({ type: 'Text', text: 'En attente de la création de l\'espace…' })).toBeTruthy()
   await ui.unmount()
 
-  // 70 cells: the band under the space, the preview above it.
-  ui = await $.ui.mount(wide(70))
+  // 90 cells, a dock at 45% of a 200-cell terminal: Espace | Dossiers, the preview under both, 90 wide.
+  ui = await $.ui.mount(wide(90))
   holder = await parentOf(ui, 'nexus-bpmn-column')
   expect(holder?.props.flexDirection).toBe('column')
-  expect(keyOf(holder?.children[0])).toBe('nexus-bpmn-column')
+  expect(keyOf(holder?.children.at(-1))).toBe('nexus-bpmn-column')
+  outer = await parentOf(ui, 'nexus-dossiers-band')
+  expect(outer?.props.flexDirection).toBe('row')
+  expect(holder?.children[0]).toMatchObject({ props: { flexDirection: 'row' } })
+  expect((await ui.find({ type: 'Box', key: 'nexus-bpmn-column' }))?.props.width).toBe(90)
+  expect(await texts(ui)).toContain('Colonnes 1 à 86 sur 116 : < et > déplacent la vue.')
+  await ui.unmount()
+
+  // 70 cells: the band under the space, the preview last.
+  ui = await $.ui.mount(wide(70))
+  holder = await parentOf(ui, 'nexus-bpmn-column')
+  expect(keyOf(holder?.children.at(-1))).toBe('nexus-bpmn-column')
   expect(await texts(ui)).toContain('Colonnes 1 à 66 sur 116 : < et > déplacent la vue.')
   await ui.unmount()
 
@@ -372,7 +383,7 @@ test('un .bpmn lu par Claude est proposé au-dessus du prompt', async ($, on) =>
   await band.unmount()
 })
 
-test('dans le bandeau, un .bpmn pressé s’ouvre à gauche de l’espace ; « Citer » le met dans la question', async ($, on) => {
+test('dans le bandeau, un .bpmn pressé s’ouvre dans l’espace ; « Citer » le met dans la question', async ($, on) => {
   const { did } = machine(on)
   await start($)
   const space = await $.ui.mount(wide(200))

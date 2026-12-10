@@ -443,7 +443,7 @@ export async function drawFolders($: Api, e: RenderInput<'Pane'>, total: number)
 
       {roots.length ? (
         <Text dimColor size="footnote">
-          Un fichier pressé est cité dans ta question (@), un .bpmn s'ouvre en aperçu à gauche de l'espace.
+          Un fichier pressé est cité dans ta question (@), un .bpmn s'ouvre en aperçu dans l'espace.
         </Text>
       ) : null}
     </Box>

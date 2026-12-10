@@ -257,8 +257,9 @@ export const register: Register = (on, options) => {
     // The « Dossiers partagés » band: at the right when the body has room, else under the space.
     const band = await drawFolders($, e, bodyCols)
     const rest = band?.side ? bodyCols - band.width - 1 : bodyCols
-    // The BPMN preview: at the left of the space when the rest has room for both, else above it.
-    const aside = await drawPreviewColumn($, e, rest)
+    // The BPMN preview: at the left of the space when the rest has room for both, else at the bottom,
+    // the pane's whole width.
+    const aside = await drawPreviewColumn($, e, rest, bodyCols)
     const cols = aside?.side ? rest - aside.width - 1 : rest
     // The terminal paints a fill's alpha as an opaque color (grey under grey text, orange under orange text).
     // There: no tinted fills, theme colors on text and borders, and solid theme fills for the badges.
@@ -283,34 +284,43 @@ export const register: Register = (on, options) => {
         </Button>
       </Box>
     )
-    // Aperçu | Espace | Dossiers, each one falling under the other when the pane is narrow.
+    // Aperçu | Espace | Dossiers; narrower, the band under the space, the preview under both.
     const grow = (space: JSX.Element) => (
       <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
         {space}
       </Box>
     )
     const withAside = (space: JSX.Element) =>
-      !aside ? (
-        space
-      ) : (
-        <Box flexDirection={aside.side ? 'row' : 'column'} columnGap={1} rowGap={1}>
+      aside?.side ? (
+        <Box flexDirection="row" columnGap={1}>
           {aside.element}
-          {aside.side ? grow(space) : space}
+          {grow(space)}
         </Box>
+      ) : (
+        space
       )
-    const frame = (space: JSX.Element) =>
+    const withBand = (inner: JSX.Element) =>
       !band ? (
-        withAside(space)
+        inner
       ) : band.side ? (
         <Box flexDirection="row" columnGap={1}>
-          {grow(withAside(space))}
+          {grow(inner)}
           {band.element}
         </Box>
       ) : (
         <Box flexDirection="column">
-          {withAside(space)}
+          {inner}
           {band.element}
         </Box>
+      )
+    const frame = (space: JSX.Element) =>
+      aside && !aside.side ? (
+        <Box flexDirection="column" rowGap={1}>
+          {withBand(space)}
+          {aside.element}
+        </Box>
+      ) : (
+        withBand(withAside(space))
       )
     const chip = (text: string, tone: Tone) =>
       !tty ? (
