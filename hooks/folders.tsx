@@ -2,6 +2,11 @@ import { atom, read, update } from 'claude-code'
 import type { Hook, PluginOptions, RenderInput } from 'claude-code'
 
 import type { FolderEntry, FolderRoot, Folders } from '../types'
+import { cleanPath, getHome } from './paths'
+import { isBpmn, showPreview } from './preview'
+import { SPACE } from './space'
+
+export { cleanPath }
 
 // « Dossiers partagés »: the OneDrive / SharePoint folders synced on this computer, as a tree in the right
 // column of the « Ton espace » pane. Adding a share happens on OneDrive's side (a shortcut, then the sync);
@@ -10,7 +15,6 @@ type Api = Parameters<Hook<'session.start'>>[0]
 
 export const FOLDERS = 'nexus-dossiers'
 // The pane the band is drawn in: register.tsx's « Ton espace ».
-const SPACE = 'nexus-live'
 const POLL_MS = 5_000
 const MAX_ENTRIES = 200
 // Beside the space from these widths (cells), the band that wide; narrower, it goes under the space.
@@ -27,6 +31,7 @@ const selected = atom({ plugin: 'nexus-live', key: 'selected' } as const, null a
 const creating = atom({ plugin: 'nexus-live', key: 'creating' } as const, null as string | null)
 const adding = atom({ plugin: 'nexus-live', key: 'adding' } as const, false)
 // Seeded from the store at session.start: « Masquer » keeps the band folded in the next sessions.
+// (space.ts reads the same state, by the same key, to size the pane.)
 const bandShown = atom({ plugin: 'nexus-live', key: 'bandShown' } as const, true)
 
 // OneDrive names its shortcuts to someone's folder « Fichiers de <owner> - <folder> ».
@@ -62,22 +67,6 @@ export function nameProblem(raw: string): string | null {
   if (RESERVED.test(name)) return `« ${name} » est un nom réservé.`
   if (name.length > 200) return 'Nom trop long (200 caractères au plus).'
   return null
-}
-
-/**
- * A path as typed or dropped: quotes gone, a shell's escapes (`\ `, `\(`) undone, Windows' `\` as `/`,
- * `~` expanded, no trailing slash.
- */
-export function cleanPath(raw: string, home: string) {
-  let p = raw.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/\\([^A-Za-z0-9])/g, '$1').replace(/\\/g, '/')
-  if (home && (p === '~' || p.startsWith('~/'))) p = home + p.slice(1)
-  return p.length > 1 ? p.replace(/\/+$/, '') : p
-}
-
-let home: string | undefined
-// Windows: no HOME, but USERPROFILE; paths with / work there too.
-async function getHome($: Api) {
-  return (home ??= ((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/\\/g, '/'))
 }
 
 async function readPinned($: Api) {
@@ -210,10 +199,6 @@ export async function setBand($: Api, shown: boolean) {
   if (shown) await refreshFolders($, true)
 }
 
-export async function bandIsShown($: Api) {
-  return read($, bandShown)
-}
-
 async function toggle($: Api, path: string) {
   await update($, selected, () => path)
   const roots = (await read($, tree)).roots
@@ -337,12 +322,16 @@ export async function drawFolders($: Api, e: RenderInput<'Pane'>, total: number)
           ...rows(child, depth + 1),
         ]
       }
-      const glyph = /\.bpmn$/i.test(label) ? '◇' : '·'
+      const bpmn = isBpmn(label)
+      // A .bpmn opens its preview (whose « Citer » cites it); any other file is cited in the prompt.
+      const press = bpmn
+        ? () => showPreview($, child).then(({ file }) => (file.model ? undefined : say($, `Pas d’aperçu pour ${label} : ${file.error ?? 'rien à dessiner'}`)))
+        : () => $.prompt.fill({ text: `@"${child}" `, mode: 'insert' })
       return [
         <Box key={`r:${tag(child)}`} paddingLeft={pad} flexDirection="row" justifyContent="space-between" columnGap="xs">
           <Box flexGrow={1} flexShrink={1}>
-            <Button key={`f:${tag(child)}`} plain onPress={() => $.prompt.fill({ text: `@"${child}" `, mode: 'insert' })}>
-              <Text wrap="truncate-end">{`${glyph} ${label}`}</Text>
+            <Button key={`f:${tag(child)}`} plain onPress={press}>
+              <Text wrap="truncate-end">{`${bpmn ? '◇' : '·'} ${label}`}</Text>
             </Button>
           </Box>
           {showSizes ? <Text dimColor>{size(entry.size)}</Text> : null}
@@ -454,7 +443,7 @@ export async function drawFolders($: Api, e: RenderInput<'Pane'>, total: number)
 
       {roots.length ? (
         <Text dimColor size="footnote">
-          Un fichier pressé est cité dans ta question (@).
+          Un fichier pressé est cité dans ta question (@), un .bpmn s'ouvre en aperçu à gauche de l'espace.
         </Text>
       ) : null}
     </Box>

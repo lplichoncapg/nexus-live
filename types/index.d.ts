@@ -72,6 +72,59 @@ export type FolderEntry = { name: string; isDir: boolean; size: number }
 /** What the band draws: its roots and the listing of each open folder (null: unreadable). */
 export type Folders = { roots: FolderRoot[]; listings: Record<string, FolderEntry[] | null> }
 
+/** A rectangle in BPMN DI pixels, origin top left: [x, y, width, height]. */
+export type Bounds = [x: number, y: number, width: number, height: number]
+
+/** How a BPMN element is drawn. */
+export type BpmnShape = 'start' | 'end' | 'event' | 'task' | 'gateway' | 'data' | 'store' | 'note'
+
+export type BpmnNode = {
+  id: string
+  shape: BpmnShape
+  /** The XML tag without its prefix: userTask, exclusiveGateway, boundaryEvent… */
+  tag: string
+  name: string
+  /** The deepest lane listing it, if any. */
+  lane: string | null
+  box: Bounds
+  /** Where the file puts its name (events, gateways, data), if it says. */
+  label: Bounds | null
+  /** An event's definition: message, timer, terminate, error, signal… */
+  marker: string | null
+  /** A boundary or start event that does not interrupt (drawn dashed). */
+  isNonInterrupting: boolean
+}
+
+export type BpmnFlow = {
+  id: string
+  kind: 'sequence' | 'message' | 'association' | 'data'
+  from: string
+  to: string
+  name: string
+  /** The file's waypoints; null, the drawing routes it. */
+  points: [x: number, y: number][] | null
+  label: Bounds | null
+}
+
+export type BpmnLane = { id: string; name: string; box: Bounds | null; depth: number }
+export type BpmnPool = { id: string; name: string; box: Bounds | null }
+
+/** A BPMN 2.0 file read for the preview. `isLaidOut` false: the file had no DI, the boxes were computed. */
+export type BpmnModel = {
+  title: string
+  pools: BpmnPool[]
+  lanes: BpmnLane[]
+  nodes: BpmnNode[]
+  flows: BpmnFlow[]
+  isLaidOut: boolean
+  /** Element types the preview does not draw, and how many elements had no place in the drawing. */
+  skipped: string[]
+  unplaced: number
+}
+
+/** The file the « Aperçu BPMN » pane shows, its model, or why there is none. */
+export type Preview = { path: string | null; name: string; model: BpmnModel | null; error: string | null; mtimeMs: number }
+
 declare module 'claude-code' {
   interface PluginState {
     'nexus-live': {
@@ -88,6 +141,15 @@ declare module 'claude-code' {
       adding: boolean
       /** The band is unfolded at the right of « Ton espace ». */
       bandShown: boolean
+      preview: Shaped<Preview>
+      /** The preview shows in the left column of « Ton espace ». */
+      previewShown: boolean
+      /** First column of the diagram the terminal shows, when it is wider than the pane. */
+      previewPan: number
+      previewMode: 'diagram' | 'steps'
+      previewZoom: 'normal' | 'compact'
+      /** A .bpmn file Claude just read or wrote, offered above the prompt. */
+      suggested: string | null
     }
   }
 }
