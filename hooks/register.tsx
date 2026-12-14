@@ -4,6 +4,8 @@ import type { Hook, Register, RenderInput } from 'claude-code'
 import type { Catalog, Doc, Entry, Item, SharedFile, Source, View, Workspace } from '../types'
 import { configureFolders, drawFolders, FOLDERS, folderCommand, setBand, startFolders } from './folders'
 import { drawDocument, forgetTab, glanceDocument, previewOffer, registerPreview, startPreview } from './preview'
+import { BLUE, drawProgram, frDate, plural, TONES, xml } from './program'
+import type { Tone } from './program'
 import { hideSpace, isDocPane, openSpace, SPACE, SPACE_TITLE } from './space'
 
 // Read-only view of the Nexus workspace. nexus/store.py stays the only writer.
@@ -39,40 +41,26 @@ export const DENY =
 
 const WORKSPACE_FILE = /(^|\/)workspaces\/(.+\/)?workspace\.json$/i
 // ponytail: heuristic on the command text; a write hidden behind a variable or a script file gets through.
-const SHELL_WRITE = /(^|[^0-9&])>|\btee\b|\bsed\s+-i|\b(cp|mv|rm|truncate|touch)\b|Set-Content|Out-File|Add-Content|Remove-Item|Copy-Item|Move-Item|\.write|open\(|json\.dump|writeFile/i
+// A redirection counts only when it points at workspace.json (a `>` comparing numbers in a script reads
+// nothing), and `open(` only with a writing mode: a script that reads the file goes through.
+const REDIRECT_TO_WORKSPACE = />>?\|?\s*['"]?[^\s'"|;&<>()]*workspace\.json/i
+const SHELL_WRITE =
+  /\btee\b|\bsed\s+-i|\bperl\s+-\w*i|\b(cp|mv|rm|truncate|touch)\b|Set-Content|Out-File|Add-Content|Remove-Item|Copy-Item|Move-Item|(?<!std(out|err))\.write(_text|_bytes)?\(|\bopen\([^)]*,\s*(mode\s*=\s*)?['"][rbt]*[wax+]|json\.dump\(|writeFile/i
 
 export const writesWorkspace = (command: string) =>
-  /workspace\.json/i.test(command) && SHELL_WRITE.test(command)
+  /workspace\.json/i.test(command) && (REDIRECT_TO_WORKSPACE.test(command) || SHELL_WRITE.test(command))
 export const isWorkspaceFile = (path: string) => WORKSPACE_FILE.test(path.replace(/\\/g, '/'))
 
-const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
-const frDate = (s: unknown) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s ?? ''))
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(s ?? '')
-}
 const itemText = (item: Item) =>
   Object.entries(item)
     .filter(([k, v]) => k !== 'source' && v !== '' && v != null)
     .map(([k, v]) => (k === 'date' || k === 'due' ? frDate(v) : k === 'count' ? `× ${v}` : String(v)))
     .join(' · ')
-// Tinted fills over whatever lies behind: readable in light and dark alike. Text takes the theme's own colors.
-const BLUE = '#3b82f6'
-type Tone = 'accent' | 'success' | 'warning' | 'danger' | 'neutral'
-const TONES: Record<Tone, { text: string; tint: string; line: string }> = {
-  accent: { text: 'suggestion', tint: '#3b82f61f', line: '#3b82f647' },
-  success: { text: 'success', tint: '#22c55e1f', line: '#22c55e47' },
-  warning: { text: 'warning', tint: '#f59e0b24', line: '#f59e0b52' },
-  danger: { text: 'error', tint: '#ef44441a', line: '#ef444452' },
-  neutral: { text: 'subtle', tint: '#8080801a', line: '#80808033' },
-}
-
 const pad = (n: number) => String(n).padStart(2, '0')
 const stamp = (ms: number) => {
   const d = new Date(ms)
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} à ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
-const xml = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-
 export function timelineSvg(ws: Workspace): string | null {
   const F = ws.fields
   const list = Array.isArray(F.milestones?.value) ? F.milestones.value : []
@@ -441,7 +429,7 @@ export const register: Register = (on, options) => {
       return row(`f:${key}`, label, body)
     }
 
-    const card = (title: string, meta: JSX.Element, children: JSX.Element[]) =>
+    const card = (title: string, meta: JSX.Element | null, children: JSX.Element[]) =>
       tty ? (
         // Terminal: a heading over a rule, no frame of its own; the pane draws one, and each frame costs 4 columns.
         <Box key={`s:${title}`} flexDirection="column">
@@ -579,9 +567,13 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
+    const program = await drawProgram($, e, ws, catalog, { tty, cols, chip, card })
+
     return frame(
       <Box flexDirection="column" gap="md" padding="sm">
         {hero}
+        {program}
+        <Text color={TONES.accent.text} size="caption" weight="semibold">CADRAGE DE L'ESPACE</Text>
         {checklist}
         {blocks}
         {card('Documents', chip(String(docs.length), 'neutral'), docs.length ? docs.map(docLine) : [<Text dimColor italic>Aucun document classé</Text>])}

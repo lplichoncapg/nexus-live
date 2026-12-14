@@ -36,6 +36,18 @@ C:\Users\<toi>\OneDrive - <organisation>\Nexus-partage\workspaces
 
 Laissé à `workspaces`, le mod lit le dossier `workspaces` du projet ouvert.
 
+## Vue programme
+
+En haut de « Dashboard », la vue programme lit le plan de l'espace (dates, jalons, WP, livrables) à la date du jour :
+
+- la semaine du programme (« Semaine 8 sur 49 », ou « Avant le lancement · J-28 ») ;
+- quatre cartes : météo, avancement prévu à date, livrables (prévus, échus, prochain), jalons (passés, frise des gates, prochain jalon) ;
+- dans Desktop, la courbe du prévu avec les jalons et le repère « Aujourd'hui » ; une barre par WP ;
+- les points d'attention : désaccords entre documents, échéances passées, prochain jalon à moins de 21 jours, champs à confirmer, équipe en attente ;
+- les échéances des livrables.
+
+Le prévu suit le calendrier, du lancement à la clôture ; un WP finit avec son dernier livrable. L'espace ne contient pas encore de suivi : la météo, l'avancement réel et le statut des livrables s'affichent « à renseigner ». Le cadrage (checklist, blocs avec leurs sources, documents) suit, sous « Cadrage de l'espace ».
+
 ## Dossiers partagés
 
 Le bandeau « Dossiers partagés » est la colonne de droite de chaque onglet du mod, « Dashboard » comme les onglets de documents : il liste les dossiers OneDrive et SharePoint synchronisés sur le poste, avec leurs fichiers. Quand le panneau est trop étroit, il passe dessous. Il se relit toutes les 5 s quand il est affiché. « Masquer » le replie dans tous les onglets, y compris pour les sessions suivantes ; « Dossiers partagés », en haut de l'onglet, ou `/nexus-dossiers` le déplie.

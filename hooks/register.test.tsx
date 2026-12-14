@@ -185,8 +185,99 @@ test('une écriture directe dans workspace.json est refusée', async ($, on) => 
   expect(bash.deny).toMatch(/Écriture directe refusée/)
 
   expect((await $.tool.call({ tool: 'Bash', command: 'cat workspaces/aerolis-falcon/workspace.json' })).deny).toBeUndefined()
+  // Lire avec un script : un « > » de comparaison ou une redirection vers un autre fichier n'écrit pas l'espace.
+  const ws = 'workspaces/aerolis-falcon/workspace.json'
+  for (const command of [
+    `python3 -c "import json; d=json.load(open('${ws}')); print(len(d['fields'])>3)"`,
+    `head -n 5 ${ws} > /tmp/extrait.txt 2>&1`,
+    `jq '.stats.found > 10' ${ws}`,
+  ])
+    expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toBeUndefined()
+  for (const command of [
+    `python3 -c "open('${ws}', 'w').write('{}')"`,
+    `jq . autre.json >> ${ws}`,
+    `cat a.json 2> "${ws}"`,
+    `sed -i 's/a/b/' ${ws}`,
+  ])
+    expect((await $.tool.call({ tool: 'Bash', command })).deny, command).toMatch(/Écriture directe refusée/)
   expect((await $.tool.call({ tool: 'Bash', command: STORE_CALL })).deny).toBeUndefined()
   expect((await $.tool.call({ tool: 'Write', file_path: 'C:\\nexus-test\\nexus-init-mod\\notes.md', content: 'x' })).deny).toBeUndefined()
+})
+
+// Le plan d'un espace : dates, jalons, WP et livrables, lus au 1er mars 2027 (semaine 8, après J1).
+const PLANNED = {
+  ...WORKSPACE,
+  fields: {
+    ...WORKSPACE.fields,
+    startDate: entry({ value: '2027-01-11', status: 'found' }),
+    endDate: entry({ value: '2027-12-17', status: 'found' }),
+    milestones: entry({
+      status: 'found',
+      value: [
+        { date: '2027-01-11', label: 'J0 — Lancement (kick-off)' },
+        { date: '2027-02-26', label: 'J1 — Fin du cadrage, conception validée' },
+        { date: '2027-05-28', label: 'J2 — Recette du pilote' },
+        { date: '2027-10-04', label: 'J3 — Bascule en production' },
+        { date: '2027-12-17', label: 'J4 — Clôture' },
+      ],
+    }),
+    workPackages: entry({ status: 'found', value: [{ code: 'WP1', label: 'Cadrage et conception' }, { code: 'WP2', label: 'Configuration Windchill' }] }),
+    deliverables: entry({
+      status: 'found',
+      value: [
+        { label: 'Dossier de conception générale', wp: 'WP1', due: 'J1' },
+        { label: 'PV de recette', wp: 'WP2', due: 'J3' },
+      ],
+    }),
+  },
+}
+const MARCH_1 = Date.UTC(2027, 2, 1)
+
+test('la vue programme lit le plan à la date du jour, sans inventer le réel', async ($, on) => {
+  const files: Record<string, string> = { ...FILES, 'workspaces/aerolis-falcon/workspace.json': JSON.stringify(PLANNED) }
+  on('fs.read', (_, e) => ({ value: files[file(e.path)]! }))
+  on('clock.now', () => ({ value: MARCH_1 }))
+  on('tool.call', () => ({ result: {} }))
+  await $.tool.call({ tool: 'Bash', command: STORE_CALL })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 120 } })
+    const has = async (text: RegExp, type = 'Text') => expect(await ui.find({ type, text }), `${surface} ${type} ${text}`).toBeTruthy()
+
+    await has(/^◷ Semaine 8 sur 49 · au 01\/03\/2027$/)
+    await has(/^Du 11\/01\/2027 au 17\/12\/2027$/)
+    await has(/^Météo$/)
+    await has(surface === 'terminal' ? /^à renseigner$/ : /^À renseigner$/)
+    await has(surface === 'terminal' ? /^2 \/ 5 passés · prochain : J2 · Recette du pilote · 28\/05\/2027 · J-88$/ : /^Prochain : J2 · Recette du pilote · 28\/05\/2027 · J-88$/)
+    // Le livrable de J1 est échu : signalé, sans dire qu'il est livré ou en retard.
+    await has(/^« Dossier de conception générale » : échéance J1 du 26\/02\/2027 passée, statut à renseigner$/)
+    await has(/^Échéance passée$/)
+    await has(/^Cadence à confirmer$/)
+    // Prévu au prorata du calendrier : 49 jours sur 340 ; WP1 finit à J1, WP2 à J3.
+    await has(/prévu 100 %/)
+    await has(/prévu 18 %/)
+    if (surface === 'desktop') {
+      await has(/^Prévu à date : 14 %$/)
+      await has(/^Réel : à renseigner$/)
+      expect((await ui.findAll({ type: 'Svg' })).length).toBeGreaterThanOrEqual(3)
+    } else {
+      await has(/14 % prévu · réel à renseigner/)
+    }
+    // Le cadrage reste en dessous.
+    await has(/^CADRAGE DE L'ESPACE$/)
+    await ui.unmount()
+  }
+})
+
+test('sans dates, la vue programme attend le plan', async ($, on) => {
+  on('fs.read', (_, e) => ({ value: FILES[file(e.path)]! }))
+  on('clock.now', () => ({ value: MARCH_1 }))
+  on('tool.call', () => ({ result: {} }))
+  await $.tool.call({ tool: 'Bash', command: STORE_CALL })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Les dates du programme ne sont pas encore connues/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^Points d’attention$|Points d’attention/ })).toBeTruthy()
+  await ui.unmount()
 })
 
 const BAND = {
